@@ -269,6 +269,11 @@ class SqliteStore:
         with self._lock:
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
+    def schema_version(self) -> int:
+        with self._lock:
+            (version,) = self._conn.execute("PRAGMA user_version").fetchone()
+        return int(version)
+
     def journal_mode(self) -> str:
         with self._lock:
             (mode,) = self._conn.execute("PRAGMA journal_mode").fetchone()

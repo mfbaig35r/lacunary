@@ -1,7 +1,7 @@
 # 0021. Call markers in both modes, run markers, tokens and the Pydantic AI adapter
 
 - Status: Provisional, awaiting owner review
-- Effective: 0.0.1 (this change)
+- Effective: 0.0.1 (e03c9ca)
 - Requirements: SDK-03, DEC-01, DEC-03, DEC-04, MOD-04, TXN-03, OPS-01, OPS-02, PUR-03
 
 ## Decision

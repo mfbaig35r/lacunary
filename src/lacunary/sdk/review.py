@@ -21,7 +21,7 @@ import os
 import statistics
 import uuid
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -48,6 +48,7 @@ from lacunary.domain import (
 )
 from lacunary.domain.codec import canonical, encode_scope
 from lacunary.sdk.capture import CaptureMixin, Details, Frame
+from lacunary.sdk.config import Config, load_config
 from lacunary.sdk.session import PRODUCER, Session, SessionContext
 from lacunary.sdk.types import (
     Assessment,
@@ -76,9 +77,9 @@ class ContextError(PermissionError):
 
 
 def configure(
-    store: str = "sqlite:///review.db",
+    store: str | None = None,
     *,
-    mode: Mode | str = Mode.OBSERVE,
+    mode: Mode | str | None = None,
     on_health: Callable[[str, str], None] | None = None,
     ids: Callable[[str], str] | None = None,
     clock: Callable[[], datetime] = utc_now,
@@ -86,25 +87,40 @@ def configure(
     executor: Executor | None = None,
     validators: Sequence[AssessmentValidator] = (),
     telemetry: TelemetrySink | None = None,
-    max_items: int = DEFAULT_MAX_ITEMS,
+    max_items: int | None = None,
     host_markers: str | Path | None = None,
+    config: str | Path | None = None,
+    host: Mapping[str, int] | None = None,
+    secrets: Callable[[str], bytes] | None = None,
 ) -> Review:
     """Open an independent review handle. Nothing is patched globally. Without an authorizer,
     only the store's owner may act (deny by default). For a file store, capture problems the
-    ledger cannot take are written beside it in `<path>.capture-markers.jsonl`."""
-    if not store.startswith(SQLITE):
+    ledger cannot take are written beside it in `<path>.capture-markers.jsonl`.
+
+    `store`, `mode` and `max_items` override the config file and `LACUNARY_` environment
+    settings (see `lacunary.load_config`); `host` sets limits none of them may exceed. `secrets`
+    returns the signing key for a name ("cursor", "context"); without it, keys live in the
+    store, which suits a single-user local file only."""
+    if store is not None and not store.startswith(SQLITE):
         raise ValueError(
             f"unsupported store {store!r}. The local profile supports sqlite:///<path> "
             "(sqlite:///:memory: for tests); shared stores arrive with the service profile."
         )
-    if max_items < 1:
-        raise ValueError("max_items must be at least 1")
+    explicit = {
+        "storage_url": store,
+        "capture_mode": str(Mode(mode)) if mode is not None else None,
+        "max_batch_items": max_items,
+    }
+    settings = load_config(
+        config, arguments={k: v for k, v in explicit.items() if v is not None}, host=host
+    )
+    store, max_items = settings.storage_url, settings.max_batch_items
     path = store[len(SQLITE) :] or ":memory:"
-    ledger = Ledger(SqliteStore(path), clock)
+    ledger = Ledger(SqliteStore(path), clock, secrets=secrets)
     markers = host_markers or (None if path == ":memory:" else f"{path}.capture-markers.jsonl")
     review = Review(
         ledger,
-        Mode(mode),
+        Mode(settings.capture_mode),
         on_health,
         ids or _random_id,
         authorizer or OwnerAuthorizer(ledger.owner),
@@ -114,16 +130,15 @@ def configure(
         max_items=max_items,
         host_markers=Path(markers) if markers else None,
     )
+    review.settings = settings
     review.config_digest = _digest(
         {
-            "store": "sqlite-memory" if path == ":memory:" else "sqlite-file",
-            "mode": str(review.mode),
+            **settings.redacted(),
             "policy": ledger.policy.revision,
             "authorizer": type(review.authorizer).__name__,
             "executor": type(executor).__name__ if executor else None,
             "validators": [type(v).__name__ for v in validators],
             "telemetry": type(telemetry).__name__ if telemetry else None,
-            "max_items": max_items,
         }
     )
     return review
@@ -153,7 +168,8 @@ class Review(CaptureMixin):
         self.telemetry = telemetry
         self.max_items = max_items
         self.host_markers = host_markers
-        self.config_digest = _digest({"mode": str(mode)})
+        self.settings = Config(capture_mode=str(mode), max_batch_items=max_items)
+        self.config_digest = _digest(self.settings.redacted())
         self._on_health = on_health
         self._health = Health()
         self._operations: set[str] = set()

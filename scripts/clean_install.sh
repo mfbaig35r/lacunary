@@ -24,6 +24,9 @@ assert schema()["$id"].endswith("/fact/1")  # package data shipped; jsonschema n
 print(f"installed lacunary {lacunary.__version__} from {lacunary.__file__}")
 PY
 "${offline[@]}" "$work/venv/bin/python" "$root/examples/amendment_review.py" "$work/review.db" >/dev/null
+# The console script is installed and reads what the example wrote.
+"${offline[@]}" "$work/venv/bin/lacunary" doctor --store "sqlite:///$work/review.db" \
+  --scope demo/synthetic/portfolio >/dev/null
 
 # The evaluation package sits beside src/, so running from the root imports lacunary from the wheel.
 cd "$root"

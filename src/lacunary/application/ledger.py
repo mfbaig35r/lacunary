@@ -86,10 +86,15 @@ class Ledger:
     from the store inside every write, so a second writer on the same file is never overwritten."""
 
     def __init__(
-        self, store: EventStore, clock: Clock = utc_now, policy: Policy = DEFAULT_POLICY
+        self,
+        store: EventStore,
+        clock: Clock = utc_now,
+        policy: Policy = DEFAULT_POLICY,
+        secrets: Callable[[str], bytes] | None = None,
     ) -> None:
         self._store = store
         self._clock = clock
+        self._secrets = secrets
         self.policy = policy
         self._states: dict[Scope, ReviewState] = {}
         self.restored_from: dict[Scope, str] = {}
@@ -144,6 +149,13 @@ class Ledger:
         return self._store
 
     def secret(self, name: str) -> bytes:
+        """A signing key: from the host's secret provider when one is given, otherwise generated
+        once and kept in the store, which suits a single-user local file only."""
+        if self._secrets is not None:
+            key = self._secrets(name)
+            if len(key) < 32:
+                raise ValueError(f"secret {name!r} from the provider is shorter than 32 bytes")
+            return key
         return self._store.secret(name)
 
     @property

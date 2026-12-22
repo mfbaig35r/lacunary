@@ -25,6 +25,8 @@ from lacunary.sdk import (
     AsyncSession,
     Call,
     CaptureError,
+    Config,
+    ConfigError,
     ConsoleTelemetry,
     ContextError,
     Handoff,
@@ -35,6 +37,7 @@ from lacunary.sdk import (
     attr,
     configure,
     key,
+    load_config,
 )
 from lacunary.versions import versions
 
@@ -46,6 +49,8 @@ __all__ = [
     "AsyncSession",
     "Call",
     "CaptureError",
+    "Config",
+    "ConfigError",
     "ConsoleTelemetry",
     "ContextError",
     "Document",
@@ -67,5 +72,6 @@ __all__ = [
     "configure",
     "decode_manifest",
     "key",
+    "load_config",
     "versions",
 ]

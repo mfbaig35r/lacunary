@@ -1,5 +1,6 @@
 """The embedded SDK: `configure`, decorators, sessions and the direct recording API."""
 
+from lacunary.sdk.config import Config, ConfigError, load_config
 from lacunary.sdk.review import ContextError, Review, configure
 from lacunary.sdk.selectors import attr, key
 from lacunary.sdk.session import AsyncSession, Session
@@ -12,6 +13,8 @@ __all__ = [
     "Call",
     "Capabilities",
     "CaptureError",
+    "Config",
+    "ConfigError",
     "ConsoleTelemetry",
     "ContextError",
     "Handoff",
@@ -23,4 +26,5 @@ __all__ = [
     "configure",
     "current_trace",
     "key",
+    "load_config",
 ]
