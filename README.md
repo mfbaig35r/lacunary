@@ -6,6 +6,8 @@ It does not issue legal opinions, certify correctness or sign anything off.
 
 ## Status
 
+See [`docs/STATUS.md`](docs/STATUS.md) for the requirement-by-requirement audit and what needs the owner.
+
 Gate A, every requirement implemented (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
 
 - [x] 01 Typed domain objects and the synthetic example
