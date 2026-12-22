@@ -11,23 +11,12 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from lacunary.domain import (
-    AssessmentRecorded,
-    Citation,
-    Coverage,
-    DeliveryRecorded,
-    Disposition,
-    Document,
-    Fact,
-    Manifest,
-    ManifestPublished,
-    ParseState,
-    Question,
-    RetrievalRecorded,
-    Scope,
-    Unit,
-)
-from lacunary.engine import ReviewState, rank, summarize
+from lacunary.application.projection import projection
+from lacunary.domain import Fact
+from lacunary.domain.codec import decode_fact, encode_fact
+from lacunary.engine import ReviewState
+
+SCHEMA_VERSION = "projection/1"
 
 
 def loads(text: str) -> Any:
@@ -46,75 +35,13 @@ def loads(text: str) -> Any:
 
 
 def decode_event(event: Mapping[str, Any]) -> Fact:
-    header: dict[str, Any] = {
-        "event_id": event["event_id"],
-        "seq": event["seq"],
-        "scope": Scope(**event["scope"]),
-        "snapshot": event["snapshot"],
-    }
-    payload = event["payload"]
-    match event["event_type"]:
-        case "manifest.published":
-            return ManifestPublished(**header, manifest=_manifest(payload))
-        case "retrieval.recorded":
-            return RetrievalRecorded(**header, refs=tuple(payload["refs"]))
-        case "delivery.recorded":
-            return DeliveryRecorded(
-                **header,
-                boundary=payload["boundary"],
-                full=tuple(payload["full"]),
-                partial=tuple(payload["partial"]),
-            )
-        case "assessment.recorded":
-            return AssessmentRecorded(
-                **header,
-                assessment_id=payload["assessment_id"],
-                question=payload["question"],
-                disposition=Disposition(payload["disposition"]),
-                evidence=tuple(Citation(e["unit"], e["delivery"]) for e in payload["evidence"]),
-            )
-        case other:
-            raise ValueError(f"unknown event type {other}")
+    return decode_fact(event)
+
+
+def encode_event(fact: Fact) -> dict[str, Any]:
+    return {"schema_version": SCHEMA_VERSION, **encode_fact(fact)}
 
 
 def project(state: ReviewState) -> dict[str, Any]:
     """The current-state projection in the fixture's expected shape."""
-    summary = summarize(state)
-    ranked = rank(state)
-    return {
-        "seq": summary.seq,
-        "snapshot": summary.snapshot,
-        "retrieved": _coverage(summary.retrieved),
-        "delivered": _coverage(summary.delivered),
-        "analyzed": _coverage(summary.analyzed),
-        "questions": _coverage(summary.questions),
-        "current": summary.current,
-        "stale": list(summary.stale),
-        "actionable": [g.id for g in ranked.actionable],
-        "blocked": {g.id: list(g.blockers) for g in ranked.blocked},
-        "next": ranked.actionable[0].id if ranked.actionable else None,
-    }
-
-
-def _manifest(payload: Mapping[str, Any]) -> Manifest:
-    return Manifest(
-        documents=tuple(
-            Document(d["id"], d["rev"], ParseState(d["state"])) for d in payload["documents"]
-        ),
-        units=tuple(Unit(u["ref"], u["doc"], u["rev"], u["weight"]) for u in payload["units"]),
-        questions=tuple(
-            Question(
-                key=q["id"],
-                subject=q["subject"],
-                objective=q["objective"],
-                requires=tuple(q["requires"]),
-                blocked_by=tuple(q["blocked_by"]),
-                weight=q["weight"],
-            )
-            for q in payload["questions"]
-        ),
-    )
-
-
-def _coverage(coverage: Coverage) -> dict[str, list[int]]:
-    return {"count": coverage.count.as_pair(), "weight": coverage.weight.as_pair()}
+    return {k: v for k, v in projection(state).items() if k != "statuses"}

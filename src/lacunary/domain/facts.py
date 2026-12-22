@@ -15,10 +15,12 @@ from lacunary.domain.model import Manifest, Scope
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Fact:
+    """Common header. `seq` is the committed stream position; 0 means the ledger assigns it."""
+
     event_id: str
-    seq: int
     scope: Scope
     snapshot: str
+    seq: int = 0
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
