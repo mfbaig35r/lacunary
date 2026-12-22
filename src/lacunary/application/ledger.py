@@ -9,9 +9,11 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
+from lacunary.application.projection import position as projected_position
 from lacunary.application.projection import projection
 from lacunary.domain import ErrorCode, Fact, Provenance, Rejected, Scope
 from lacunary.domain.codec import canonical, encode_fact, encode_scope
+from lacunary.domain.phases import phase
 from lacunary.engine import (
     DEFAULT_POLICY,
     IncompatibleCheckpoint,
@@ -109,7 +111,18 @@ class Ledger:
     ) -> Receipt:
         """Commit facts atomically under an idempotency key. A fact with seq 0 is placed at the
         head; a nonzero seq is an expected position and is checked, never reassigned."""
-        digest = _command_digest(scope, facts)
+        with phase("commit"):
+            return self._submit(scope, command_key, facts, provenance)
+
+    def _submit(
+        self,
+        scope: Scope,
+        command_key: str,
+        facts: Sequence[Fact],
+        provenance: Provenance | None,
+    ) -> Receipt:
+        with phase("serialization"):
+            digest = _command_digest(scope, facts)
         at = self._clock().isoformat()
         try:
             with self._store.write(scope) as writer:
@@ -125,9 +138,11 @@ class Ledger:
                     if prior.digest != digest:
                         raise Rejected(ErrorCode.IDEMPOTENCY_CONFLICT, None, command_key)
                     return Receipt.from_json(prior.receipt, replayed=True)
-                state = self._catch_up(scope, writer)
-                applied = apply_batch(state, _sequence(state, facts), self.policy)
-                new = _accepted_facts(applied.state, applied.accepted)
+                with phase("projection"):
+                    state = self._catch_up(scope, writer)
+                    applied = apply_batch(state, _sequence(state, facts), self.policy)
+                    new = _accepted_facts(applied.state, applied.accepted)
+                    projected = projected_position(applied.state)
                 head_digest = writer.append(new, command_key, at, provenance or Provenance())
                 receipt = Receipt(
                     command_key=command_key,
@@ -137,7 +152,7 @@ class Ledger:
                     head_digest=head_digest,
                 )
                 writer.save_command(command_key, digest, receipt.to_json(), at)
-                writer.save_projection(projection(applied.state))
+                writer.save_projection(projected)
         except Rejected as rejected:
             self.reject(scope, command_key, rejected)
             raise
@@ -258,10 +273,29 @@ class Ledger:
             if (head.head, head.digest) != (position, prev):
                 problems.append(f"stream head {head.head} does not match the log at {position}")
             else:
-                rebuilt = self._replay(ReviewState(scope=scope), self.facts(scope))
-                if head.projection is not None and head.projection != projection(rebuilt):
-                    problems.append(f"stored projection differs from replay at {position}")
+                problems += self._verify_projections(scope, head.projection)
         return Verification("failed" if problems else "local", position, tuple(problems))
+
+    def _verify_projections(self, scope: Scope, stored: Any) -> list[str]:
+        """Replay from nothing and compare: the latest checkpoint's state with the replay at its
+        position, then the stored projection position with the replay at the head."""
+        problems = []
+        facts = self.facts(scope)
+        rebuilt = ReviewState(scope=scope)
+        saved = self._store.latest_checkpoint(scope, ENGINE)
+        if saved is not None and saved.seq <= len(facts):
+            rebuilt = self._replay(rebuilt, facts[: saved.seq])
+            try:
+                restored = restore(saved.body, self.policy)
+            except IncompatibleCheckpoint:
+                restored = None  # refused on load and replaced by a full replay: not corruption
+            if restored is not None and projection(restored) != projection(rebuilt):
+                problems.append(f"checkpoint at {saved.seq} differs from replay")
+            facts = facts[saved.seq :]
+        rebuilt = self._replay(rebuilt, facts)
+        if stored is not None and stored != projected_position(rebuilt):
+            problems.append(f"stored projection differs from replay at {rebuilt.head}")
+        return problems
 
     def _catch_up(self, scope: Scope, writer: StreamWriterPort) -> ReviewState:
         state = self._states.get(scope, ReviewState(scope=scope))

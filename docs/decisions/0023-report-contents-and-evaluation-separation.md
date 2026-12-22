@@ -1,7 +1,7 @@
 # 0023. Report contents, abstentions and evaluation labels
 
 - Status: Provisional, awaiting owner review
-- Effective: 0.0.1 (this change)
+- Effective: 0.0.1 (8cc67d2)
 - Requirements: UI-01, VAL-03, GOV-02
 
 ## Decision

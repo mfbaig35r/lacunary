@@ -14,7 +14,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from lacunary.adapters.interchange import encode_event, project
-from lacunary.application import Ledger, projection
+from lacunary.application import Ledger
 from lacunary.domain import ErrorCode, Fact, Rejected, Scope
 from lacunary.domain.codec import decode_fact, encode_fact
 from lacunary.engine import explain, summarize
@@ -61,7 +61,7 @@ def test_restart_rebuilds_the_same_state(db: Path) -> None:
     store = SqliteStore(db)
     reopened = Ledger(store)
     assert project(reopened.state(SCOPE)) == EXPECTED[-1]
-    assert store.head(SCOPE).projection == projection(reopened.state(SCOPE))
+    assert store.head(SCOPE).projection == {"seq": len(EVENTS), "snapshot": "S2"}
     assert reopened.verify(SCOPE).position == len(EVENTS)
     store.close()
 

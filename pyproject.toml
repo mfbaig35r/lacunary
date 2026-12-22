@@ -60,7 +60,7 @@ name = "Layers: CLI, adapters, SDK and providers, application, engine and stores
 type = "layers"
 layers = [
     "lacunary.cli",
-    "lacunary.adapters",
+    "lacunary.adapters | lacunary.bench",
     "lacunary.sdk | lacunary.providers | lacunary.conformance",
     "lacunary.versions",
     "lacunary.application | lacunary.evaluation",

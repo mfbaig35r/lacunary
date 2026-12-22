@@ -220,26 +220,29 @@ def _publish(state: ReviewState, fact: Fact, manifest: Manifest, policy: Policy)
     expected = _index(manifest.expected, lambda e: e.id, ErrorCode.DUPLICATE_DOCUMENT, fact)
     excluded = _index(manifest.exclusions, lambda x: x.document, ErrorCode.DUPLICATE_DOCUMENT, fact)
 
+    # Hot loops over the whole inventory: messages are formatted only when a check fails.
+    identities = state.unit_identity
     for unit in manifest.units:
         identity = unit.identity
-        bound = state.unit_identity.setdefault(unit.ref, identity)
-        _require(bound == identity, ErrorCode.REUSED_UNIT, fact, f"{unit.ref} names {bound}")
+        bound = identities.setdefault(unit.ref, identity)
+        if bound != identity:
+            _require(False, ErrorCode.REUSED_UNIT, fact, f"{unit.ref} names {bound}")
         doc = documents.get(unit.doc)
-        _require(
-            doc is not None and doc.rev == unit.rev and doc.state is not ParseState.UNPARSED,
-            ErrorCode.BAD_REVISION,
-            fact,
-            f"{unit.ref} needs parsed {unit.doc}@{unit.rev}",
-        )
-        _require(unit.doc not in excluded, ErrorCode.EXCLUDED_MEMBER, fact, unit.ref)
+        if doc is None or doc.rev != unit.rev or doc.state is ParseState.UNPARSED:
+            _require(
+                False,
+                ErrorCode.BAD_REVISION,
+                fact,
+                f"{unit.ref} needs parsed {unit.doc}@{unit.rev}",
+            )
+        if unit.doc in excluded:
+            _require(False, ErrorCode.EXCLUDED_MEMBER, fact, unit.ref)
+    known_documents = documents.keys() | expected.keys()
     for question in manifest.questions:
-        _require(set(question.requires) <= units.keys(), ErrorCode.UNKNOWN_UNIT, fact, question.key)
-        _require(
-            set(question.blocked_by) <= documents.keys() | expected.keys(),
-            ErrorCode.UNKNOWN_DOCUMENT,
-            fact,
-            question.key,
-        )
+        if not all(ref in units for ref in question.requires):
+            _require(False, ErrorCode.UNKNOWN_UNIT, fact, question.key)
+        if not all(doc in known_documents for doc in question.blocked_by):
+            _require(False, ErrorCode.UNKNOWN_DOCUMENT, fact, question.key)
     _check_accounting(manifest, documents, expected, excluded, fact)
     _check_offsets(manifest, documents, fact)
     rules = _check_dependencies(manifest, documents, expected, questions, fact)

@@ -29,3 +29,11 @@ def projection(state: ReviewState) -> dict[str, Any]:
 
 def _coverage(coverage: Coverage) -> dict[str, list[int]]:
     return {"count": coverage.count.as_pair(), "weight": coverage.weight.as_pair()}
+
+
+def position(state: ReviewState) -> dict[str, Any]:
+    """What a commit stores about the projection: the position it reflects and the snapshot in
+    force. The projection itself is the engine state, kept in memory and in checkpoints, and is
+    derived on read; recomputing and storing the full ranking on every write cost time in
+    proportion to the whole review."""
+    return {"seq": state.head, "snapshot": state.snapshot}

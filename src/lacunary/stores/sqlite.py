@@ -20,6 +20,7 @@ from typing import Any
 
 from lacunary.domain import Fact, Provenance, Scope
 from lacunary.domain.codec import canonical
+from lacunary.domain.phases import phase
 from lacunary.stores.records import (
     CURRENT_PROFILE,
     GENESIS,
@@ -282,9 +283,12 @@ class SqliteStore:
     @contextmanager
     def write(self, scope: Scope) -> Iterator[StreamWriter]:
         """One atomic write transaction on one scope's stream. Any exception rolls back."""
-        with self._lock:
+        with phase("waiting"):
+            self._lock.acquire()
+        try:
             try:
-                self._conn.execute("BEGIN IMMEDIATE")
+                with phase("waiting"):
+                    self._conn.execute("BEGIN IMMEDIATE")
             except sqlite3.OperationalError as exc:
                 raise Busy(str(exc)) from exc
             try:
@@ -298,6 +302,8 @@ class SqliteStore:
                 self._conn.execute("ROLLBACK")
                 raise
             self._conn.execute("COMMIT")
+        finally:
+            self._lock.release()
 
     def head(self, scope: Scope) -> StreamHead:
         with self._lock:
@@ -373,8 +379,9 @@ class StreamWriter:
             expected += 1
             if fact.seq != expected:
                 raise ValueError(f"append at {fact.seq}, head is {expected - 1}")
-            body = encode_record(fact, head.profile)
-            digest = record_digest(self._scope, fact.seq, prev, body, head.profile)
+            with phase("serialization"):
+                body = encode_record(fact, head.profile)
+                digest = record_digest(self._scope, fact.seq, prev, body, head.profile)
             self._conn.execute(
                 f"INSERT INTO events ({_SCOPE_KEY}, seq, event_id, event_type, body, digest,"
                 " prev_digest, command_key, recorded_at, actor, run_id, producer, role,"
@@ -423,9 +430,10 @@ class StreamWriter:
         return str(bound)
 
     def save_projection(self, projection: Any) -> None:
+        with phase("serialization"):
+            text = canonical(projection).decode()
         self._conn.execute(
-            f"UPDATE streams SET projection = ? WHERE {_WHERE}",
-            (canonical(projection).decode(), *_key(self._scope)),
+            f"UPDATE streams SET projection = ? WHERE {_WHERE}", (text, *_key(self._scope))
         )
 
 

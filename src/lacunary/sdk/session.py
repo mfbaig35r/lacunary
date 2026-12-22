@@ -509,8 +509,7 @@ class Session:
         return summarize(self._state(as_of))
 
     def gaps(self, limit: int = 20) -> Ranked:
-        ranked = rank(self._state())
-        return Ranked(actionable=ranked.actionable[:limit], blocked=ranked.blocked)
+        return rank(self._state(), limit=limit)
 
     def gap_page(
         self,

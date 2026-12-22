@@ -32,6 +32,7 @@ from lacunary.domain import (
     RetrievalRecorded,
     SelectionRecorded,
 )
+from lacunary.domain.phases import phase
 from lacunary.sdk.types import Call, CaptureError, Mode
 
 if TYPE_CHECKING:
@@ -167,7 +168,8 @@ class CaptureMixin:
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             frame = self._begin(operation, fn, details, args, kwargs)
             try:
-                response = fn(*args, **kwargs)
+                with phase("host"):
+                    response = fn(*args, **kwargs)
             except BaseException as exc:
                 self._fail(frame, exc)
                 raise
@@ -338,7 +340,9 @@ class CaptureMixin:
                 self._count(nested_deduplicated=1)
                 facts: list[Fact] = []
             else:
-                facts = self._bounded(session, frame.call_id, observe(session, call))
+                with phase("extraction"):
+                    observed = observe(session, call)
+                facts = self._bounded(session, frame.call_id, observed)
             if any(not isinstance(f, CallStarted) for f in facts):
                 ancestor = frame.parent
                 while ancestor is not None:

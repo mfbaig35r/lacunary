@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 from dataclasses import replace
 
 from lacunary.domain import (
@@ -127,12 +128,31 @@ def status(state: ReviewState, question: Question) -> Status:
     return Status.UNTOUCHED
 
 
-def rank(state: ReviewState, ranker: Ranker | None = None) -> Ranked:
+def rank(state: ReviewState, ranker: Ranker | None = None, limit: int | None = None) -> Ranked:
     """Open questions in default order: descending risk weight, descending count of required
     units without full delivery, then gap ID in UTF-8 byte order. Blocked work is a separate,
     equally ordered queue so it never drops out of view. With a ranker, each gap carries its
-    score and the order is by score, then gap ID."""
-    gaps = [_gap(state, q) for key, q in state.questions.items() if key not in state.current]
+    score and the order is by score, then gap ID. `limit` caps the actionable queue; the order
+    is the same as without it, but only the gaps returned are built."""
+    open_questions = [q for key, q in state.questions.items() if key not in state.current]
+    if ranker is None and limit is not None:
+        delivered = state.delivered
+        blocked = [q for q in open_questions if q.blockers]
+        actionable = [q for q in open_questions if not q.blockers]
+        top = heapq.nsmallest(
+            limit,
+            actionable,
+            key=lambda q: (
+                -q.weight,
+                -sum(1 for ref in q.requires if ref not in delivered),
+                q.key.encode(),
+            ),
+        )
+        return Ranked(
+            actionable=tuple(_gap(state, q) for q in top),
+            blocked=tuple(_ordered([_gap(state, q) for q in blocked])),
+        )
+    gaps = [_gap(state, q) for q in open_questions]
     gaps.sort(key=lambda g: (-g.weight, -len(g.missing_units), g.id.encode()))
     if ranker is not None:
         gaps = [replace(g, score=ranker.score(g, state)) for g in gaps]
@@ -143,8 +163,12 @@ def rank(state: ReviewState, ranker: Ranker | None = None) -> Ranked:
     )
 
 
+def _ordered(gaps: list[Gap]) -> list[Gap]:
+    return sorted(gaps, key=lambda g: (-g.weight, -len(g.missing_units), g.id.encode()))
+
+
 def next_action(state: ReviewState) -> NextAction:
-    ranked = rank(state)
+    ranked = rank(state, limit=1)
     if state.snapshot is None:
         return NextAction(gap=None, stop_reason="NO_SNAPSHOT", blocked=())
     if ranked.actionable:

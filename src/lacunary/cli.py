@@ -9,6 +9,8 @@ written anywhere except a path given with `--out`. Commands that read a store ne
     lacunary replay   --store URL --scope T/M/C [--as-of N]
     lacunary report   --store URL --scope T/M/C [--as-of N] [--actor A] [--markdown]
                       [--out PATH]
+    lacunary benchmark [--profile tiny|small|representative] [--scenario NAME ...]
+                       [--repetitions N] [--baseline PATH] [--out PATH]
 """
 
 from __future__ import annotations
@@ -228,6 +230,31 @@ def report(args: argparse.Namespace) -> tuple[dict[str, Any] | None, int]:
     return {"written": str(out), "integrity": verification.level}, status
 
 
+def benchmark(args: argparse.Namespace) -> tuple[dict[str, Any] | None, int]:
+    from lacunary import bench
+
+    out = Path(args.out) if args.out else None
+    if out is not None and out.exists() and not args.overwrite:
+        raise UsageError(f"{out} exists; pass --overwrite to replace it")
+    profile = bench.PROFILES[args.profile]
+    if args.repetitions is not None:
+        profile = bench.with_repetitions(profile, args.repetitions)
+    try:
+        result = bench.run(profile, scenarios=args.scenario or bench.SCENARIOS)
+    except ValueError as exc:
+        raise UsageError(str(exc)) from None
+    if args.baseline:
+        baseline = json.loads(Path(args.baseline).read_text("utf-8"))
+        result["compared_with"] = {
+            "baseline": args.baseline,
+            "findings": bench.compare(baseline, result),
+        }
+    if out is None:
+        return result, OK
+    write_private(out, json.dumps(result, indent=1), replace=True)
+    return {"written": str(out), "wall_seconds": result["wall_seconds"]}, OK
+
+
 def _trusted(verification: Verification, as_of: int | None) -> int | None:
     """Read no further than the last position that verified."""
     if verification.level == "local":
@@ -302,6 +329,14 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--as-of", type=int, help="historical view through this sequence")
     sub.add_argument("--actor", help="list only this actor's answers")
     sub.add_argument("--markdown", action="store_true", help="human-readable Markdown")
+    sub.add_argument("--out", help="write here instead of standard output")
+    sub.add_argument("--overwrite", action="store_true", help="replace an existing --out file")
+
+    sub = command("benchmark", benchmark, "measure capture, commit, query and replay costs")
+    sub.add_argument("--profile", choices=["tiny", "small", "representative"], default="small")
+    sub.add_argument("--scenario", action="append", help="run only this scenario (repeatable)")
+    sub.add_argument("--repetitions", type=int, help="measured repetitions, at least five")
+    sub.add_argument("--baseline", help="earlier results to attribute regressions against")
     sub.add_argument("--out", help="write here instead of standard output")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing --out file")
     return parser

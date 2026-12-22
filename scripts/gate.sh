@@ -3,7 +3,8 @@
 # checked, by design, so each log describes exactly one commit.
 #
 # Usage: scripts/gate.sh [ref]        default: HEAD
-# Logs:  .gate/<short-sha>/<step>.log  one file per step; summary.txt lists outcomes
+# Logs:  .gate/<short-sha>/<step>.log  one file per step; summary.txt lists outcomes;
+#        benchmark.json holds the tiny-profile measurements
 # Exit:  0 when every step passes, 1 otherwise.
 
 set -u
@@ -47,6 +48,10 @@ run tests-3.15   env UV_PROJECT_ENVIRONMENT=.venv-3.15 uv run --frozen --python 
 run reference    uv run --frozen python checks/verify.py
 run clean-wheel  scripts/clean_install.sh
 run mutations    uv run --frozen python scripts/mutation_checks.py
+# Raw measurements and their method are kept with the build (T31). The tiny profile shows that
+# every scenario runs and how this commit's phases compare; it is not a performance baseline.
+run benchmark    uv run --frozen lacunary benchmark --profile tiny --overwrite \
+  --out "$logdir/benchmark.json"
 
 echo "logs in $logdir"
 exit $status

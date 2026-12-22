@@ -277,7 +277,7 @@ def encode_manifest(m: Manifest) -> dict[str, Any]:
     the projection/1 fixture shape encodes to exactly that shape."""
     payload: dict[str, Any] = {
         "documents": [_encode_document(d) for d in m.documents],
-        "units": [_drop_empty(asdict(u)) for u in m.units],
+        "units": [_drop_empty(_shallow(u)) for u in m.units],
         "questions": [_encode_question(q) for q in m.questions],
     }
     if m.completeness is not Completeness.COMPLETE:
@@ -359,7 +359,7 @@ def decode_delta(p: Mapping[str, Any]) -> ManifestDelta:
 
 
 def _encode_document(d: Document) -> dict[str, Any]:
-    return _drop_empty({**asdict(d), "state": str(d.state), "unmapped": list(d.unmapped)})
+    return _drop_empty({**_shallow(d), "state": str(d.state), "unmapped": list(d.unmapped)})
 
 
 def _decode_document(d: Mapping[str, Any]) -> Document:
@@ -503,6 +503,19 @@ def _weighted(row: Mapping[str, Any]) -> dict[str, Any]:
     if "weight" in row:
         return dict(row)
     return {**row, "weight": 1, "weight_basis": "default"}
+
+
+_NAMES: dict[type, tuple[str, ...]] = {}
+
+
+def _shallow(value: Any) -> dict[str, Any]:
+    """`asdict` for a flat dataclass, without its recursive deep copy: inventories hold hundreds
+    of thousands of units, and copying each one dominated encoding a manifest."""
+    kind = type(value)
+    names = _NAMES.get(kind)
+    if names is None:
+        names = _NAMES[kind] = tuple(f.name for f in fields(value))
+    return {name: getattr(value, name) for name in names}
 
 
 def _drop_empty(row: dict[str, Any]) -> dict[str, Any]:
