@@ -9,6 +9,8 @@ from typing import TypeVar
 from lacunary.domain import (
     AssessmentRecord,
     AssessmentRecorded,
+    CallEnded,
+    CallStarted,
     DeliveryRecorded,
     ErrorCode,
     Fact,
@@ -70,7 +72,9 @@ def _admit(state: ReviewState, fact: Fact) -> bool:
         _require(prior == fact, ErrorCode.EVENT_ID_CONFLICT, fact, "event ID reused")
         return False
     _require(fact.seq == state.head + 1, ErrorCode.SEQUENCE, fact, f"expected seq {state.head + 1}")
-    if isinstance(fact, ManifestPublished):
+    if isinstance(fact, CallStarted | CallEnded):
+        pass  # call markers stay with the snapshot they began under, even after it retires
+    elif isinstance(fact, ManifestPublished):
         _require(fact.snapshot != UNBOUND, ErrorCode.RESERVED_SNAPSHOT, fact, fact.snapshot)
     elif fact.snapshot == UNBOUND:
         _require(
@@ -99,6 +103,18 @@ def _apply(state: ReviewState, fact: Fact) -> list[Reopen]:
             _deliver(state, fact)
         case AssessmentRecorded():
             _assess(state, fact)
+        case CallStarted():
+            _require(
+                fact.call_id not in state.started_calls,
+                ErrorCode.DUPLICATE_CALL,
+                fact,
+                fact.call_id,
+            )
+            state.started_calls.add(fact.call_id)
+            state.open_calls[fact.call_id] = fact
+        case CallEnded():
+            _require(fact.call_id in state.open_calls, ErrorCode.UNKNOWN_CALL, fact, fact.call_id)
+            del state.open_calls[fact.call_id]
         case _:
             raise TypeError(f"unsupported fact type {type(fact).__name__}")
     return []
@@ -225,6 +241,8 @@ _KINDS: dict[type[Fact], str] = {
     RetrievalRecorded: "retrievals",
     DeliveryRecorded: "deliveries",
     AssessmentRecorded: "assessments",
+    CallStarted: "calls_started",
+    CallEnded: "calls_ended",
 }
 
 

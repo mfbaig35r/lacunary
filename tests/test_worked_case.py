@@ -72,7 +72,7 @@ def test_t20_next_action_after_the_amendment() -> None:
     assert gap.reopen.codes == (ReopenCode.DEPENDENCY_CHANGED,)
     assert (gap.reopen.removed_units, gap.reopen.added_units) == (("U3a",), ("U3b",))
     assert "U3a replaced by U3b" in gap.reason
-    assert "U2 remain valid evidence" in gap.reason
+    assert "U2 remains valid evidence" in gap.reason
     assert [g.id for g in action.blocked] == ["K3"]
 
 
@@ -151,3 +151,18 @@ def test_weight_change_reranks_without_reopening() -> None:
 def test_projection_is_a_pure_function_of_state() -> None:
     state = state_at(9)
     assert project(state) == project(state.copy())
+
+
+def test_t30_a_unit_cited_by_two_answers_counts_once() -> None:
+    publish = copy.deepcopy(EVENTS[0])
+    publish["payload"]["questions"][1]["requires"] = ["U1", "U2"]  # K2 now also relies on U1
+    deliver = copy.deepcopy(EVENTS[2])
+    deliver["payload"].update(full=["U1", "U2"], partial=[])
+    k1 = copy.deepcopy(EVENTS[3])
+    k2 = copy.deepcopy(EVENTS[5])
+    k2["seq"], k2["event_id"] = 5, "E5"
+    k2["payload"]["evidence"] = [{"unit": "U1", "delivery": "E3"}, {"unit": "U2", "delivery": "E3"}]
+    summary = summarize(run([publish, EVENTS[1], deliver, k1, k2]))
+    assert summary.current == {"K1": "A1", "K2": "A2"}
+    assert summary.analyzed.count.as_pair() == [2, 3]
+    assert summary.analyzed.weight.as_pair() == [5, 10]

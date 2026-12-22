@@ -38,6 +38,11 @@ def build_report(
     ]
     if not bound:
         limitations.insert(0, "No inventory has been published: activity only, no percentages.")
+    if state.open_calls:
+        limitations.append(
+            f"{len(state.open_calls)} controlled calls have no recorded outcome. Reconcile them "
+            "before relying on this report."
+        )
     if summary.unbound_refs:
         limitations.append(
             f"{summary.unbound_refs} references were observed before any inventory and are "
@@ -71,6 +76,16 @@ def build_report(
         "gaps": [_gap(g) for g in ranked.actionable[:gap_limit]],
         "activity": summary.activity,
         "unbound_refs": summary.unbound_refs,
+        "unresolved_calls": [
+            {
+                "call_id": c.call_id,
+                "operation": c.operation,
+                "target": c.target,
+                "snapshot": c.snapshot,
+                "seq": c.seq,
+            }
+            for c in state.open_calls.values()
+        ],
         "integrity": {
             "level": verification.level,
             "position": verification.position,
@@ -121,6 +136,13 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines += [
             f"- **{a['question']}**: {a['assessment']} citing {', '.join(a['cites'])}"
             for a in report["current"]
+        ]
+    if report["unresolved_calls"]:
+        lines += ["", "## Unresolved calls", ""]
+        lines += [
+            f"- {c['call_id']}: {c['operation']} {c['target']} started at sequence {c['seq']}, "
+            "outcome unknown"
+            for c in report["unresolved_calls"]
         ]
     lines += ["", "## Limitations", ""]
     lines += [f"- {item}" for item in report["limitations"]]

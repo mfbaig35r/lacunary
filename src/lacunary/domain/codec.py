@@ -12,6 +12,9 @@ from typing import Any
 
 from lacunary.domain.facts import (
     AssessmentRecorded,
+    CallEnded,
+    CallStarted,
+    CallStatus,
     Citation,
     DeliveryRecorded,
     Disposition,
@@ -70,6 +73,21 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
                 disposition=Disposition(payload["disposition"]),
                 evidence=tuple(Citation(e["unit"], e["delivery"]) for e in payload["evidence"]),
             )
+        case "call.started":
+            return CallStarted(
+                **header,
+                call_id=payload["call_id"],
+                operation=payload["operation"],
+                target=payload["target"],
+                parent=payload["parent"],
+            )
+        case "call.ended":
+            return CallEnded(
+                **header,
+                call_id=payload["call_id"],
+                status=CallStatus(payload["status"]),
+                error_class=payload["error_class"],
+            )
         case other:
             raise ValueError(f"unknown event type {other}")
 
@@ -111,6 +129,19 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
                 "question": fact.question,
                 "disposition": str(fact.disposition),
                 "evidence": [{"unit": c.unit, "delivery": c.delivery} for c in fact.evidence],
+            }
+        case CallStarted():
+            return "call.started", {
+                "call_id": fact.call_id,
+                "operation": fact.operation,
+                "target": fact.target,
+                "parent": fact.parent,
+            }
+        case CallEnded():
+            return "call.ended", {
+                "call_id": fact.call_id,
+                "status": str(fact.status),
+                "error_class": fact.error_class,
             }
     raise TypeError(f"unsupported fact type {type(fact).__name__}")
 

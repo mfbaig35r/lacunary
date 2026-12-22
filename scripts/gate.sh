@@ -45,6 +45,8 @@ run imports      uv run --frozen lint-imports
 run tests-3.11   uv run --frozen pytest
 run tests-3.15   env UV_PROJECT_ENVIRONMENT=.venv-3.15 uv run --frozen --python 3.15 pytest
 run reference    uv run --frozen python checks/verify.py
+run clean-wheel  scripts/clean_install.sh
+run mutations    uv run --frozen python scripts/mutation_checks.py
 
 echo "logs in $logdir"
 exit $status

@@ -96,6 +96,7 @@ class Summary:
     statuses: dict[str, Status]
     activity: dict[str, int]
     unbound_refs: int
+    open_calls: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,6 +1,6 @@
 """Sessions: a pinned scope, actor, run and snapshot, with the direct recording API and queries.
 
-Decorators and direct calls go through the same `record_*` methods, so both emit identical facts.
+Decorators and direct calls build facts with the same methods, so both emit identical facts.
 """
 
 from __future__ import annotations
@@ -13,6 +13,9 @@ from lacunary.domain import (
     UNBOUND,
     AssessmentRecord,
     AssessmentRecorded,
+    CallEnded,
+    CallStarted,
+    CallStatus,
     Citation,
     DeliveryRecorded,
     Disposition,
@@ -73,34 +76,53 @@ class Session:
         return receipt
 
     def record_retrieval(self, refs: Sequence[str]) -> Receipt:
-        return self.record(
-            RetrievalRecorded(
-                event_id=self._id("event"),
-                scope=self.scope,
-                snapshot=self._bound(),
-                refs=tuple(refs),
-            )
-        )
+        return self.record(self.retrieval(refs))
 
     def record_delivery(
         self, full: Sequence[str], partial: Sequence[str] = (), boundary: str = "model"
     ) -> Receipt:
-        return self.record(
-            DeliveryRecorded(
-                event_id=self._id("event"),
-                scope=self.scope,
-                snapshot=self._bound(),
-                boundary=boundary,
-                full=tuple(full),
-                partial=tuple(partial),
-            )
-        )
+        return self.record(self.delivery(full, partial, boundary))
 
     def record_assessment(
         self, question: str, cites: Sequence[str], disposition: str = "present"
     ) -> Receipt:
-        """Record an answer. Each cited unit is linked to the latest delivery that carried it in
-        full; a unit never delivered in full cannot be cited."""
+        return self.record(self.assessment(question, cites, disposition))
+
+    def unresolved(self) -> tuple[CallStarted, ...]:
+        """Calls whose intent was recorded but whose outcome never was."""
+        return tuple(self._state().open_calls.values())
+
+    def reconcile(
+        self, call_id: str, status: CallStatus = CallStatus.UNKNOWN, error_class: str | None = None
+    ) -> Receipt:
+        """Close an unresolved intent after checking the host's own receipt. Never redispatches;
+        without trusted evidence of the outcome, leave the status unknown."""
+        return self.record(self.call_ended(call_id, status, error_class))
+
+    # Fact builders. `record(*facts)` commits several of them atomically.
+
+    def retrieval(self, refs: Sequence[str]) -> RetrievalRecorded:
+        return RetrievalRecorded(
+            event_id=self._id("event"), scope=self.scope, snapshot=self._bound(), refs=tuple(refs)
+        )
+
+    def delivery(
+        self, full: Sequence[str], partial: Sequence[str] = (), boundary: str = "model"
+    ) -> DeliveryRecorded:
+        return DeliveryRecorded(
+            event_id=self._id("event"),
+            scope=self.scope,
+            snapshot=self._bound(),
+            boundary=boundary,
+            full=tuple(full),
+            partial=tuple(partial),
+        )
+
+    def assessment(
+        self, question: str, cites: Sequence[str], disposition: str = "present"
+    ) -> AssessmentRecorded:
+        """An answer whose cited units are each linked to the latest delivery that carried them
+        in full. A unit never delivered in full cannot be cited; the refusal is kept."""
         state = self._state()
         event_id = self._id("event")
         evidence = []
@@ -113,16 +135,39 @@ class Session:
                 self._review.ledger.reject(self.scope, event_id, rejected)
                 raise rejected
             evidence.append(Citation(unit, delivery))
-        return self.record(
-            AssessmentRecorded(
-                event_id=event_id,
-                scope=self.scope,
-                snapshot=self._bound(),
-                assessment_id=self._id("assessment"),
-                question=question,
-                disposition=Disposition(disposition),
-                evidence=tuple(evidence),
-            )
+        return AssessmentRecorded(
+            event_id=event_id,
+            scope=self.scope,
+            snapshot=self._bound(),
+            assessment_id=self._id("assessment"),
+            question=question,
+            disposition=Disposition(disposition),
+            evidence=tuple(evidence),
+        )
+
+    def call_started(
+        self, call_id: str, operation: str, target: str, parent: str | None = None
+    ) -> CallStarted:
+        return CallStarted(
+            event_id=self._id("event"),
+            scope=self.scope,
+            snapshot=self._bound(),
+            call_id=call_id,
+            operation=operation,
+            target=target,
+            parent=parent,
+        )
+
+    def call_ended(
+        self, call_id: str, status: CallStatus, error_class: str | None = None
+    ) -> CallEnded:
+        return CallEnded(
+            event_id=self._id("event"),
+            scope=self.scope,
+            snapshot=self._bound(),
+            call_id=call_id,
+            status=status,
+            error_class=error_class,
         )
 
     def coverage(self) -> Summary:
@@ -189,6 +234,14 @@ class AsyncSession:
         self, question: str, cites: Sequence[str], disposition: str = "present"
     ) -> Receipt:
         return self.sync.record_assessment(question, cites, disposition)
+
+    async def unresolved(self) -> tuple[CallStarted, ...]:
+        return self.sync.unresolved()
+
+    async def reconcile(
+        self, call_id: str, status: CallStatus = CallStatus.UNKNOWN, error_class: str | None = None
+    ) -> Receipt:
+        return self.sync.reconcile(call_id, status, error_class)
 
     async def coverage(self) -> Summary:
         return self.sync.coverage()

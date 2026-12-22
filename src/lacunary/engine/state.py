@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from lacunary.domain import (
     AssessmentRecord,
+    CallStarted,
     Document,
     Fact,
     Question,
@@ -50,6 +51,10 @@ class ReviewState:
     activity: dict[str, int] = field(default_factory=dict)
     unbound_refs: set[str] = field(default_factory=set)
 
+    # Controlled-mode intents: every call ever started, and those still without an end marker.
+    started_calls: set[str] = field(default_factory=set)
+    open_calls: dict[str, CallStarted] = field(default_factory=dict)
+
     def copy(self) -> ReviewState:
         return ReviewState(
             scope=self.scope,
@@ -68,4 +73,6 @@ class ReviewState:
             reopened=dict(self.reopened),
             activity=dict(self.activity),
             unbound_refs=set(self.unbound_refs),
+            started_calls=set(self.started_calls),
+            open_calls=dict(self.open_calls),
         )

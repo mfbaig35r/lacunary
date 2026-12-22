@@ -3,6 +3,9 @@
 from lacunary.domain.errors import ErrorCode, Rejected
 from lacunary.domain.facts import (
     AssessmentRecorded,
+    CallEnded,
+    CallStarted,
+    CallStatus,
     Citation,
     DeliveryRecorded,
     Disposition,
@@ -30,6 +33,9 @@ __all__ = [
     "UNBOUND",
     "AssessmentRecord",
     "AssessmentRecorded",
+    "CallEnded",
+    "CallStarted",
+    "CallStatus",
     "Citation",
     "Coverage",
     "DeliveryRecorded",

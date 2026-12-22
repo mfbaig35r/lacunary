@@ -36,6 +36,7 @@ def summarize(state: ReviewState) -> Summary:
         statuses={key: status(state, q) for key, q in state.questions.items()},
         activity=dict(state.activity),
         unbound_refs=len(state.unbound_refs),
+        open_calls=tuple(state.open_calls),
     )
 
 
@@ -153,7 +154,8 @@ def _reason(
     elif operation is Operation.DELIVER_UNITS:
         parts.append(f"Deliver {', '.join(missing)} in full.")
         if reusable:
-            parts.append(f"{', '.join(reusable)} remain valid evidence.")
+            verb = "remains" if len(reusable) == 1 else "remain"
+            parts.append(f"{', '.join(reusable)} {verb} valid evidence.")
     else:
         cited = ", ".join(question.requires) or "the required scope"
         parts.append(f"Evidence is complete. Assess {question.key} citing {cited}.")

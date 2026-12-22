@@ -6,13 +6,13 @@ It does not issue legal opinions, certify correctness or sign anything off.
 
 ## Status
 
-Gate A in progress (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
+Gate A (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
 
 - [x] 01 Typed domain objects and the synthetic example
 - [x] 02 Pure Python transitions, exact counters, ranked gaps
 - [x] 03 SQLite event store, atomic receipts, replay
 - [x] 04 Direct API, decorators, local report
-- [ ] 05 Amendment case from a clean wheel
+- [x] 05 Amendment case from a clean wheel, offline (the baseline evaluation is not built yet)
 
 ## Use
 
@@ -62,6 +62,14 @@ In the default `observe` mode a capture problem never changes host behavior: it 
 | `checks/verify.py` | The handoff's independent reference checker, kept unmodified as a test oracle. |
 | `docs/spec/` | Specification, requirement and test CSVs, original handoff notes. |
 
+## Try it
+
+```bash
+uv run python examples/amendment_review.py
+```
+
+The worked amendment case from the specification, run through a toy host in controlled mode. It prints the report after the amendment and at the end, and checks the result against `fixtures/expected.json`.
+
 ## Develop
 
 ```bash
@@ -69,3 +77,5 @@ uv sync
 uv run pytest
 scripts/gate.sh          # the full local gate on a clean worktree of HEAD
 ```
+
+The gate runs lint, formatting, strict typing, the import-layer contract, the tests on Python 3.11 and 3.15, the handoff's reference checker, an offline install of the built wheel running the example (`scripts/clean_install.sh`), and the release mutation checks (`scripts/mutation_checks.py`): the suite must fail if a duplicate earns extra credit, a stale result stays current or an unreadable document drops out of scope.

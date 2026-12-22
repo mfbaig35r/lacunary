@@ -1,25 +1,31 @@
 """`configure` and the review handle: decorators that record what a host pipeline already does.
 
 Decorated functions keep their signature, return value identity, exceptions and cancellation.
-In observe mode a recording problem is counted and signaled, and the host carries on. In
-controlled mode it raises `CaptureError`, and a call with no session fails before it runs.
+
+In observe mode a recording problem is counted and signaled, and the host carries on.
+
+In controlled mode every call records a durable intent before it dispatches, then commits its
+observations together with an end marker. A call with no session, or whose intent cannot be
+recorded, never runs. A crash between dispatch and the end marker leaves an unresolved intent for
+`Session.reconcile`; nothing is redispatched automatically (DEC-02, TXN-02).
 """
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import logging
 import uuid
 from collections.abc import Callable, Sequence
-from contextvars import ContextVar
-from dataclasses import replace
+from contextvars import ContextVar, Token
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, ParamSpec, TypeVar
 
 from lacunary.application import Ledger
 from lacunary.application.ledger import utc_now
-from lacunary.domain import Rejected, Scope
+from lacunary.domain import CallStatus, Fact, Rejected, Scope
 from lacunary.sdk.session import Session, SessionContext
 from lacunary.sdk.types import Assessment, Call, CaptureError, Handoff, Health, Mode
 from lacunary.stores import SqliteStore
@@ -66,6 +72,7 @@ class Review:
         self._current: ContextVar[Session | None] = ContextVar(
             f"lacunary.session.{id(self)}", default=None
         )
+        self._call: ContextVar[str | None] = ContextVar(f"lacunary.call.{id(self)}", default=None)
 
     @property
     def health(self) -> Health:
@@ -82,10 +89,10 @@ class Review:
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
         """Record the unit references a retrieval returned to its caller."""
 
-        def observe(session: Session, call: Call) -> None:
-            session.record_retrieval(list(refs(call.response)))
+        def observe(session: Session, call: Call) -> list[Fact]:
+            return [session.retrieval(list(refs(call.response)))]
 
-        return self._decorator(observe)
+        return self._decorator("retrieve", observe)
 
     def submit(
         self, *, receipt: Callable[[Call], Handoff | None], boundary: str = "model"
@@ -93,90 +100,152 @@ class Review:
         """Record what an acknowledged request delivered. The receipt extractor sees the final
         request and response and returns the confirmed units, or None when it cannot tell."""
 
-        def observe(session: Session, call: Call) -> None:
+        def observe(session: Session, call: Call) -> list[Fact]:
             handoff = receipt(call)
             if handoff is None:
                 self._count(unknown_receipts=1)
                 self._signal("unknown_receipt", f"no confirmed spans for call {call.call_id}")
-                return
-            session.record_delivery(handoff.full, handoff.partial, boundary)
+                return []
+            return [session.delivery(handoff.full, handoff.partial, boundary)]
 
-        return self._decorator(observe)
+        return self._decorator("submit", observe)
 
     def analyze(
         self, *, result: Callable[[Any], Assessment | None]
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
         """Record the structured answer a function produced. None means it produced no answer."""
 
-        def observe(session: Session, call: Call) -> None:
-            assessment = result(call.response)
-            if assessment is not None:
-                session.record_assessment(
-                    assessment.question, assessment.cites, assessment.disposition
-                )
+        def observe(session: Session, call: Call) -> list[Fact]:
+            answer = result(call.response)
+            if answer is None:
+                return []
+            return [session.assessment(answer.question, answer.cites, answer.disposition)]
 
-        return self._decorator(observe)
+        return self._decorator("analyze", observe)
 
     def close(self) -> None:
         self.ledger.close()
 
     def _decorator(
-        self, observe: Callable[[Session, Call], None]
+        self, operation: str, observe: Observer
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
         def decorate(fn: Callable[P, R]) -> Callable[P, R]:
             if inspect.iscoroutinefunction(fn):
 
                 @functools.wraps(fn)
                 async def async_wrapper(*args: P.args, **kwargs: P.kwargs) -> Any:
-                    session = self._session_for(fn)
-                    response = await fn(*args, **kwargs)
-                    self._observe(observe, session, args, kwargs, response)
+                    frame = self._begin(operation, fn)
+                    try:
+                        response = await fn(*args, **kwargs)
+                    except BaseException as exc:
+                        self._fail(frame, exc)
+                        raise
+                    finally:
+                        self._release(frame)
+                    self._finish(frame, observe, args, kwargs, response)
                     return response
 
                 return async_wrapper  # type: ignore[return-value]
 
             @functools.wraps(fn)
             def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-                session = self._session_for(fn)
-                response = fn(*args, **kwargs)
-                self._observe(observe, session, args, kwargs, response)
+                frame = self._begin(operation, fn)
+                try:
+                    response = fn(*args, **kwargs)
+                except BaseException as exc:
+                    self._fail(frame, exc)
+                    raise
+                finally:
+                    self._release(frame)
+                self._finish(frame, observe, args, kwargs, response)
                 return response
 
             return wrapper
 
         return decorate
 
-    def _session_for(self, fn: Callable[..., Any]) -> Session | None:
+    def _begin(self, operation: str, fn: Callable[..., Any]) -> _Frame | None:
+        """Before dispatch. Controlled mode needs a session and a durable intent, or the host
+        function never runs."""
         session = self._current.get()
         if session is None:
             if self.mode is Mode.CONTROLLED:
                 raise CaptureError("NO_SESSION", f"{fn.__qualname__} called outside a session")
             self._count(no_session=1)
             log.debug("lacunary: %s called outside a session; not recorded", fn.__qualname__)
-        return session
+            return None
+        call_id = self.ids("call")
+        controlled = self.mode is Mode.CONTROLLED
+        if controlled:
+            intent = session.call_started(call_id, operation, fn.__qualname__, self._call.get())
+            try:
+                session.record(intent)
+            except Exception as exc:
+                self._problem(exc)
+                raise CaptureError("INTENT_NOT_RECORDED", str(exc)) from exc
+        return _Frame(session, call_id, controlled, self._call.set(call_id))
 
-    def _observe(
+    def _release(self, frame: _Frame | None) -> None:
+        if frame is not None:
+            self._call.reset(frame.token)
+
+    def _fail(self, frame: _Frame | None, exc: BaseException) -> None:
+        """The host raised. Record the end of a controlled call; never mask the host's error."""
+        if frame is None or not frame.controlled:
+            return
+        status = CallStatus.CANCELLED if _is_cancellation(exc) else CallStatus.ERROR
+        try:
+            frame.session.record(
+                frame.session.call_ended(frame.call_id, status, type(exc).__name__)
+            )
+        except Exception as recording:
+            self._problem(recording)
+
+    def _finish(
         self,
-        observe: Callable[[Session, Call], None],
-        session: Session | None,
+        frame: _Frame | None,
+        observe: Observer,
         args: tuple[Any, ...],
         kwargs: dict[str, Any],
         response: Any,
     ) -> None:
-        if session is None:
+        """After a successful dispatch: commit the observations, and in controlled mode the end
+        marker with them, as one atomic command."""
+        if frame is None:
             return
-        call = Call(call_id=self.ids("call"), args=args, kwargs=kwargs, response=response)
+        session = frame.session
+        call = Call(call_id=frame.call_id, args=args, kwargs=kwargs, response=response)
         try:
-            observe(session, call)
+            facts = observe(session, call)
+            if frame.controlled:
+                facts.append(session.call_ended(frame.call_id, CallStatus.OK))
+            if facts:
+                session.record(*facts)
         except Exception as exc:
-            code = str(exc.code) if isinstance(exc, Rejected) else type(exc).__name__
-            if isinstance(exc, Rejected):
-                self._count(rejected=1)
-            else:
-                self._count(failed=1)
-            self._signal(code, str(exc))
-            if self.mode is Mode.CONTROLLED:
+            code = self._problem(exc)
+            if frame.controlled:
+                self._close_unknown(frame, exc)
                 raise CaptureError(code, str(exc)) from exc
+
+    def _close_unknown(self, frame: _Frame, exc: Exception) -> None:
+        """The call ran but its evidence could not be recorded: close the intent as unknown so
+        it earns nothing. If even that fails, the intent stays visibly unresolved."""
+        try:
+            frame.session.record(
+                frame.session.call_ended(frame.call_id, CallStatus.UNKNOWN, type(exc).__name__)
+            )
+        except Exception as recording:
+            self._problem(recording)
+
+    def _problem(self, exc: Exception) -> str:
+        if isinstance(exc, Rejected):
+            code = str(exc.code)
+            self._count(rejected=1)
+        else:
+            code = type(exc).__name__
+            self._count(failed=1)
+        self._signal(code, str(exc))
+        return code
 
     def _count(self, **deltas: int) -> None:
         h = self._health
@@ -189,6 +258,21 @@ class Review:
         log.warning("lacunary capture problem: %s", problem)
         if self._on_health is not None:
             self._on_health(code, detail)
+
+
+Observer = Callable[[Session, Call], list[Fact]]
+
+
+@dataclass(frozen=True, slots=True)
+class _Frame:
+    session: Session
+    call_id: str
+    controlled: bool
+    token: Token[str | None]
+
+
+def _is_cancellation(exc: BaseException) -> bool:
+    return isinstance(exc, asyncio.CancelledError | KeyboardInterrupt | GeneratorExit)
 
 
 def _random_id(kind: str) -> str:

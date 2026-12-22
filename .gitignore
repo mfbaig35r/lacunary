@@ -8,3 +8,4 @@ __pycache__/
 .gate/
 dist/
 *.db
+.DS_Store

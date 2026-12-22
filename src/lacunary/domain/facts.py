@@ -53,6 +53,31 @@ class DeliveryRecorded(Fact):
     partial: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CallStarted(Fact):
+    """An intent recorded before an instrumented call dispatches (controlled mode). Until a
+    matching `CallEnded` arrives, the call's outcome is unknown."""
+
+    call_id: str
+    operation: str
+    target: str
+    parent: str | None = None
+
+
+class CallStatus(StrEnum):
+    OK = "ok"
+    ERROR = "error"
+    CANCELLED = "cancelled"
+    UNKNOWN = "unknown"  # reconciled without a trusted receipt, or not recordable
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CallEnded(Fact):
+    call_id: str
+    status: CallStatus
+    error_class: str | None = None
+
+
 class Disposition(StrEnum):
     PRESENT = "present"
 
