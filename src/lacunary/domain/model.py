@@ -9,6 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+UNBOUND = ":unbound"
+"""Snapshot marker for activity observed before any inventory is attached (PUR-02). Such facts
+count as activity only; they never enter coverage. No published snapshot may use this ID."""
+
 
 @dataclass(frozen=True, slots=True)
 class Scope:

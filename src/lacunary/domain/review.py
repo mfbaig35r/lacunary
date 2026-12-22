@@ -94,6 +94,8 @@ class Summary:
     current: dict[str, str]
     stale: tuple[str, ...]
     statuses: dict[str, Status]
+    activity: dict[str, int]
+    unbound_refs: int
 
 
 @dataclass(frozen=True, slots=True)

@@ -11,8 +11,38 @@ Gate A in progress (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, secti
 - [x] 01 Typed domain objects and the synthetic example
 - [x] 02 Pure Python transitions, exact counters, ranked gaps
 - [x] 03 SQLite event store, atomic receipts, replay
-- [ ] 04 Direct API, decorators, local report
+- [x] 04 Direct API, decorators, local report
 - [ ] 05 Amendment case from a clean wheel
+
+## Use
+
+```python
+import lacunary as ly
+
+review = ly.configure(store="sqlite:///review.db")
+
+@review.retrieve(refs=lambda rows: [row.source_ref for row in rows])
+async def search(query):
+    return await existing_index.search(query)
+
+@review.submit(receipt=lambda call: ly.Handoff(full=units_sent_in_full(call.args[0])))
+async def ask(request):
+    return await existing_client.send(request)
+
+@review.analyze(result=lambda answer: ly.Assessment(answer.question, answer.cited_units))
+async def assess(question, request):
+    return parse_result(question, await ask(request))
+
+async with review.session(scope=ly.Scope("tenant", "matter", "collection"), actor="me") as run:
+    await run.publish(manifest, snapshot="S1")
+    rows = await search(question.text)
+    await assess(question, pack(rows))
+    print(await run.report_markdown())
+```
+
+The host keeps its index, model client, chunking and storage. Extractors say which canonical units a call returned, which ones reached the model in full, and which units an answer relied on. Decorated functions can run before any inventory exists: their activity is counted and kept out of coverage until a manifest is published.
+
+In the default `observe` mode a capture problem never changes host behavior: it is counted in `review.health` and passed to an optional `on_health` callback. In `controlled` mode a call outside a session fails before it runs, and a call that cannot be recorded raises `CaptureError`.
 
 ## Layout
 
@@ -22,6 +52,7 @@ Gate A in progress (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, secti
 | `src/lacunary/engine` | Deterministic transitions and read-only queries. No clocks, SQL or network. |
 | `src/lacunary/stores` | SQLite event store: ordered facts, digest chain, receipts, projection. |
 | `src/lacunary/application` | `Ledger`: idempotent commands, positions, atomic commit, as-of reads, verification. |
+| `src/lacunary/sdk` | `configure`, the `retrieve` / `submit` / `analyze` decorators, sync and async sessions. |
 | `src/lacunary/adapters` | Format translation, starting with the fixture interchange format. |
 | `contracts/`, `fixtures/` | The portable contract and worked case. Not used by the runtime. |
 | `checks/verify.py` | The handoff's independent reference checker, kept unmodified as a test oracle. |

@@ -34,6 +34,8 @@ def summarize(state: ReviewState) -> Summary:
         current=dict(state.current),
         stale=tuple(sorted(state.reopened)),
         statuses={key: status(state, q) for key, q in state.questions.items()},
+        activity=dict(state.activity),
+        unbound_refs=len(state.unbound_refs),
     )
 
 
@@ -69,6 +71,14 @@ def next_action(state: ReviewState) -> NextAction:
         return NextAction(gap=ranked.actionable[0], stop_reason=None, blocked=ranked.blocked)
     stop = "ONLY_BLOCKED_WORK" if ranked.blocked else "NO_OPEN_QUESTIONS"
     return NextAction(gap=None, stop_reason=stop, blocked=ranked.blocked)
+
+
+def latest_delivery(state: ReviewState, unit: str) -> str | None:
+    """The most recent delivery that carried `unit` in full, if any."""
+    for event_id, full in reversed(state.deliveries.items()):
+        if unit in full:
+            return event_id
+    return None
 
 
 def explain(state: ReviewState, key: str) -> Explanation:

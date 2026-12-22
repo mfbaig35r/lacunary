@@ -13,6 +13,16 @@ from enum import StrEnum
 from lacunary.domain.model import Manifest, Scope
 
 
+@dataclass(frozen=True, slots=True)
+class Provenance:
+    """Who recorded a command, and from where. Envelope metadata stored with each event; it is
+    not part of the fact and never changes coverage."""
+
+    actor: str | None = None
+    run_id: str | None = None
+    producer: str | None = None
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Fact:
     """Common header. `seq` is the committed stream position; 0 means the ledger assigns it."""

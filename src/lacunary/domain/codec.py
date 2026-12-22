@@ -52,7 +52,7 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
     payload = record["payload"]
     match record["event_type"]:
         case "manifest.published":
-            return ManifestPublished(**header, manifest=_decode_manifest(payload))
+            return ManifestPublished(**header, manifest=decode_manifest(payload))
         case "retrieval.recorded":
             return RetrievalRecorded(**header, refs=tuple(payload["refs"]))
         case "delivery.recorded":
@@ -115,7 +115,7 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
     raise TypeError(f"unsupported fact type {type(fact).__name__}")
 
 
-def _decode_manifest(payload: Mapping[str, Any]) -> Manifest:
+def decode_manifest(payload: Mapping[str, Any]) -> Manifest:
     return Manifest(
         documents=tuple(
             Document(d["id"], d["rev"], ParseState(d["state"])) for d in payload["documents"]

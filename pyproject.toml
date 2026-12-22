@@ -48,10 +48,10 @@ pythonpath = ["."]
 root_package = "lacunary"
 
 [[tool.importlinter.contracts]]
-name = "Layers: adapters, application, then engine and stores independently, then domain"
+name = "Layers: entry points, application, engine and stores, domain"
 type = "layers"
 layers = [
-    "lacunary.adapters",
+    "lacunary.sdk | lacunary.adapters",
     "lacunary.application",
     "lacunary.engine | lacunary.stores",
     "lacunary.domain",

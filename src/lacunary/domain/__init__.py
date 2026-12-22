@@ -8,10 +8,11 @@ from lacunary.domain.facts import (
     Disposition,
     Fact,
     ManifestPublished,
+    Provenance,
     RetrievalRecorded,
 )
 from lacunary.domain.metrics import Coverage, Ratio
-from lacunary.domain.model import Document, Manifest, ParseState, Question, Scope, Unit
+from lacunary.domain.model import UNBOUND, Document, Manifest, ParseState, Question, Scope, Unit
 from lacunary.domain.review import (
     AssessmentRecord,
     Explanation,
@@ -26,6 +27,7 @@ from lacunary.domain.review import (
 )
 
 __all__ = [
+    "UNBOUND",
     "AssessmentRecord",
     "AssessmentRecorded",
     "Citation",
@@ -42,6 +44,7 @@ __all__ = [
     "NextAction",
     "Operation",
     "ParseState",
+    "Provenance",
     "Question",
     "Ranked",
     "Ratio",

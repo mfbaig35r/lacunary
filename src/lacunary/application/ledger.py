@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from lacunary.application.projection import projection
-from lacunary.domain import ErrorCode, Fact, Rejected, Scope
+from lacunary.domain import ErrorCode, Fact, Provenance, Rejected, Scope
 from lacunary.domain.codec import canonical, encode_fact, encode_scope
 from lacunary.engine import ReviewState, apply_batch
 from lacunary.stores import GENESIS, SqliteStore, StreamWriter, record_digest
@@ -74,7 +74,13 @@ class Ledger:
         self._clock = clock
         self._states: dict[Scope, ReviewState] = {}
 
-    def submit(self, scope: Scope, command_key: str, facts: Sequence[Fact]) -> Receipt:
+    def submit(
+        self,
+        scope: Scope,
+        command_key: str,
+        facts: Sequence[Fact],
+        provenance: Provenance | None = None,
+    ) -> Receipt:
         """Commit facts atomically under an idempotency key. A fact with seq 0 is placed at the
         head; a nonzero seq is an expected position and is checked, never reassigned."""
         digest = _command_digest(scope, facts)
@@ -89,7 +95,7 @@ class Ledger:
                 state = self._catch_up(scope, writer)
                 applied = apply_batch(state, _sequence(state, facts))
                 new = _accepted_facts(applied.state, applied.accepted)
-                head_digest = writer.append(new, command_key, at)
+                head_digest = writer.append(new, command_key, at, provenance or Provenance())
                 receipt = Receipt(
                     command_key=command_key,
                     accepted=applied.accepted,
@@ -100,12 +106,20 @@ class Ledger:
                 writer.save_command(command_key, digest, receipt.to_json(), at)
                 writer.save_projection(projection(applied.state))
         except Rejected as rejected:
-            self._store.record_rejection(
-                scope, command_key, rejected.event_id, rejected.code, rejected.detail, at
-            )
+            self.reject(scope, command_key, rejected)
             raise
         self._states[scope] = applied.state
         return receipt
+
+    def reject(self, scope: Scope, command_key: str, rejected: Rejected) -> None:
+        """Keep the reason for a rejected attempt, including one refused before submission."""
+        at = self._clock().isoformat()
+        self._store.record_rejection(
+            scope, command_key, rejected.event_id, rejected.code, rejected.detail, at
+        )
+
+    def close(self) -> None:
+        self._store.close()
 
     def state(self, scope: Scope, as_of: int | None = None) -> ReviewState:
         """Current state, or the state as of a committed position, rebuilt from the ledger alone."""

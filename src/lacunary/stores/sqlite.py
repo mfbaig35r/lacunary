@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from lacunary.domain import Fact, Scope
+from lacunary.domain import Fact, Provenance, Scope
 from lacunary.domain.codec import canonical, decode_fact, encode_fact, encode_scope
 
 GENESIS = "genesis/1"
@@ -69,6 +69,11 @@ _MIGRATIONS = (
         recorded_at TEXT NOT NULL
     );
     CREATE INDEX rejections_by_scope ON rejections ({_SCOPE_KEY}, id);
+    """,
+    """
+    ALTER TABLE events ADD COLUMN actor TEXT;
+    ALTER TABLE events ADD COLUMN run_id TEXT;
+    ALTER TABLE events ADD COLUMN producer TEXT;
     """,
 )
 
@@ -216,7 +221,7 @@ class StreamWriter:
     def events_after(self, seq: int) -> list[EventRecord]:
         return _events(self._conn, self._scope, seq, None)
 
-    def append(self, facts: list[Fact], command_key: str, at: str) -> str:
+    def append(self, facts: list[Fact], command_key: str, at: str, provenance: Provenance) -> str:
         """Append facts at the head in order and return the new head digest."""
         head = self.head()
         prev, expected = head.digest, head.head
@@ -228,7 +233,8 @@ class StreamWriter:
             digest = record_digest(self._scope, fact.seq, prev, body)
             self._conn.execute(
                 f"INSERT INTO events ({_SCOPE_KEY}, seq, event_id, event_type, body, digest,"
-                " prev_digest, command_key, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " prev_digest, command_key, recorded_at, actor, run_id, producer)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     *_key(self._scope),
                     fact.seq,
@@ -239,6 +245,9 @@ class StreamWriter:
                     prev,
                     command_key,
                     at,
+                    provenance.actor,
+                    provenance.run_id,
+                    provenance.producer,
                 ),
             )
             prev = digest

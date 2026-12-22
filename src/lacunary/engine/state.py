@@ -46,6 +46,10 @@ class ReviewState:
     current: dict[str, str] = field(default_factory=dict)
     reopened: dict[str, Reopen] = field(default_factory=dict)
 
+    # Accepted facts by kind, and refs observed before any snapshot bound them. Never coverage.
+    activity: dict[str, int] = field(default_factory=dict)
+    unbound_refs: set[str] = field(default_factory=set)
+
     def copy(self) -> ReviewState:
         return ReviewState(
             scope=self.scope,
@@ -62,4 +66,6 @@ class ReviewState:
             assessments=dict(self.assessments),
             current=dict(self.current),
             reopened=dict(self.reopened),
+            activity=dict(self.activity),
+            unbound_refs=set(self.unbound_refs),
         )

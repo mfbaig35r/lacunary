@@ -20,6 +20,7 @@ from lacunary.domain import (
     ReopenCode,
     RetrievalRecorded,
 )
+from lacunary.domain.model import UNBOUND
 from lacunary.engine.state import ReviewState
 
 MODEL_BOUNDARY = "model"
@@ -47,6 +48,8 @@ def apply_batch(state: ReviewState, facts: Iterable[Fact]) -> Applied:
     for fact in facts:
         if _admit(nxt, fact):
             reopened.extend(_apply(nxt, fact))
+            kind = _KINDS[type(fact)]
+            nxt.activity[kind] = nxt.activity.get(kind, 0) + 1
             nxt.seen[fact.event_id] = fact
             nxt.head = fact.seq
             accepted.append(fact.event_id)
@@ -67,7 +70,16 @@ def _admit(state: ReviewState, fact: Fact) -> bool:
         _require(prior == fact, ErrorCode.EVENT_ID_CONFLICT, fact, "event ID reused")
         return False
     _require(fact.seq == state.head + 1, ErrorCode.SEQUENCE, fact, f"expected seq {state.head + 1}")
-    if not isinstance(fact, ManifestPublished):
+    if isinstance(fact, ManifestPublished):
+        _require(fact.snapshot != UNBOUND, ErrorCode.RESERVED_SNAPSHOT, fact, fact.snapshot)
+    elif fact.snapshot == UNBOUND:
+        _require(
+            isinstance(fact, RetrievalRecorded | DeliveryRecorded),
+            ErrorCode.STALE_SNAPSHOT,
+            fact,
+            "an assessment needs a published snapshot",
+        )
+    else:
         _require(
             fact.snapshot == state.snapshot,
             ErrorCode.STALE_SNAPSHOT,
@@ -158,6 +170,9 @@ def _reopen(
 
 
 def _retrieve(state: ReviewState, fact: RetrievalRecorded) -> None:
+    if fact.snapshot == UNBOUND:
+        state.unbound_refs.update(fact.refs)
+        return
     _require(set(fact.refs) <= state.units.keys(), ErrorCode.UNKNOWN_UNIT, fact, "retrieved ref")
     state.retrieved.update(fact.refs)
 
@@ -166,6 +181,9 @@ def _deliver(state: ReviewState, fact: DeliveryRecorded) -> None:
     full, partial = set(fact.full), set(fact.partial)
     _require(fact.boundary == MODEL_BOUNDARY, ErrorCode.UNSUPPORTED_BOUNDARY, fact, fact.boundary)
     _require(not full & partial, ErrorCode.AMBIGUOUS_SPANS, fact, "unit both full and partial")
+    if fact.snapshot == UNBOUND:  # observed, never citable
+        state.unbound_refs.update(full | partial)
+        return
     _require((full | partial) <= state.units.keys(), ErrorCode.UNKNOWN_UNIT, fact, "delivered ref")
     state.delivered.update(full)
     state.deliveries[fact.event_id] = frozenset(full)
@@ -200,6 +218,14 @@ def _assess(state: ReviewState, fact: AssessmentRecorded) -> None:
     )
     state.current[question.key] = fact.assessment_id
     state.reopened.pop(question.key, None)
+
+
+_KINDS: dict[type[Fact], str] = {
+    ManifestPublished: "manifests",
+    RetrievalRecorded: "retrievals",
+    DeliveryRecorded: "deliveries",
+    AssessmentRecorded: "assessments",
+}
 
 
 def _index(
