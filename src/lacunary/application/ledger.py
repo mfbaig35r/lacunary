@@ -293,7 +293,10 @@ class Ledger:
                 problems.append(f"checkpoint at {saved.seq} differs from replay")
             facts = facts[saved.seq :]
         rebuilt = self._replay(rebuilt, facts)
-        if stored is not None and stored != projected_position(rebuilt):
+        # Stores last written before 0.0.1 at 8001e0a hold the full projection; the next commit
+        # replaces it with the position.
+        expected = projection(rebuilt) if "retrieved" in (stored or {}) else None
+        if stored is not None and stored != (expected or projected_position(rebuilt)):
             problems.append(f"stored projection differs from replay at {rebuilt.head}")
         return problems
 

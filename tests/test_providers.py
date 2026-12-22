@@ -266,3 +266,9 @@ def test_plugin_calls_are_bounded_in_time() -> None:
     assert plugins.call("quick", lambda: 7) == 7
     with pytest.raises(PluginTimeout):
         plugins.call("slow", time.sleep, 1)
+    with pytest.raises(ZeroDivisionError):
+        plugins.call("broken", lambda: 1 / 0)
+    assert (plugins.timeouts, plugins.failures) == (1, 1)
+    review = ly.configure("sqlite:///:memory:")
+    assert review.health_report(SCOPE, plugins)["plugins"]["timeouts"] == 1
+    review.close()

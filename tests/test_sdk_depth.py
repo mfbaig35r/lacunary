@@ -194,6 +194,7 @@ def test_retries_share_a_logical_call_and_credit_once(review: ly.Review) -> None
     assert starts[0].logical == starts[1].logical is not None
     assert [e.status for e in facts(review, CallEnded)] == ["error", "ok"]
     assert review.ledger.state(SCOPE).retrieved == {"U1"}
+    assert review.health.retried == 1 and review.health_report(SCOPE)["capture"]["retried"] == 1
 
 
 def test_context_tokens_carry_a_session_across_threads(review: ly.Review) -> None:

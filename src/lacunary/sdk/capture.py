@@ -113,6 +113,7 @@ class CaptureMixin:
                     except retry_on:
                         if attempt == attempts:
                             raise
+                        self._count(retried=1)
                     finally:
                         self._attempt.reset(token)
                 raise AssertionError("unreachable")
@@ -129,6 +130,7 @@ class CaptureMixin:
                 except retry_on:
                     if attempt == attempts:
                         raise
+                    self._count(retried=1)
                 finally:
                     self._attempt.reset(token)
             raise AssertionError("unreachable")

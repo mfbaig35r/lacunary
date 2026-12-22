@@ -8,18 +8,7 @@ It does not issue legal opinions, certify correctness or sign anything off.
 
 See [`docs/STATUS.md`](docs/STATUS.md) for the requirement-by-requirement audit and what needs the owner.
 
-Gate A, every requirement implemented (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
-
-- [x] 01 Typed domain objects and the synthetic example
-- [x] 02 Pure Python transitions, exact counters, ranked gaps
-- [x] 03 SQLite event store, atomic receipts, replay
-- [x] 04 Direct API, decorators, local report
-- [x] 05 Amendment case and baseline evaluation from a clean wheel, offline
-- [x] Document accounting: inventory completeness, partial parses, exclusions, expected-but-missing documents, applicability
-- [x] Spans and versions: byte offsets, per-request span coverage, local export provider with chunk mapping
-- [x] Dependencies: typed evidence edges, reverse indexes, conservative family invalidation
-- [x] Fact catalog: selection, capture degradation and reconciliation, per-objective coverage, assessment and call fields
-- [x] fact/1 JSON Schema, engine policy and checkpoints, default weights, store ownership, report basis, planning loop record, saved counterexamples
+Gate A (the executable local slice) and gate B (the embeddable SDK) are implemented; see the status page for the four gate B requirements that are partial and why. No license has been chosen yet.
 
 ## Use
 
@@ -55,21 +44,38 @@ The host keeps its index, model client, chunking and storage. Extractors say whi
 
 In the default `observe` mode a capture problem never changes host behavior: it is counted in `review.health` and passed to an optional `on_health` callback. In `controlled` mode a call outside a session fails before it runs, and a call that cannot be recorded raises `CaptureError`.
 
+Configuration can also come from a TOML file and `LACUNARY_<SECTION>__<KEY>` environment variables (`ly.configure(config="lacunary.toml")`); explicit arguments win, and host limits bound everything. Pydantic AI agents can use `lacunary.adapters.pydantic_ai.LacunaryCapability` (`pip install "lacunary[pydantic-ai]"`).
+
+## Command line
+
+```bash
+lacunary doctor    --store sqlite:///review.db --scope tenant/matter/collection
+lacunary validate  events.jsonl                      # or a .toml configuration
+lacunary replay    --store sqlite:///review.db --scope tenant/matter/collection
+lacunary report    --store sqlite:///review.db --scope tenant/matter/collection --markdown
+lacunary benchmark --profile small --out results.json
+```
+
+Output is JSON (or Markdown for `report --markdown`); status 0 is success, 1 means what was checked failed, 2 is a usage error. Commands never create a store and write files only to an explicit `--out`.
+
 ## Layout
 
 | Path | Contents |
 | --- | --- |
 | `src/lacunary/domain` | Frozen domain types. No I/O. |
 | `src/lacunary/engine` | Deterministic transitions and read-only queries. No clocks, SQL or network. |
-| `src/lacunary/stores` | SQLite event store: ordered facts, digest chain, receipts, projection. |
+| `src/lacunary/stores` | SQLite and in-memory event stores, blob stores, migrations, integrity profiles. |
 | `src/lacunary/application` | `Ledger`: idempotent commands, positions, atomic commit, as-of reads, verification. |
 | `src/lacunary/sdk` | `configure`, the `retrieve` / `submit` / `analyze` decorators, sync and async sessions. |
 | `src/lacunary/providers` | `LocalExport`: an immutable host export as manifest, chunk map and exact-version fetch. |
-| `src/lacunary/adapters` | Format translation, starting with the fixture interchange format. |
+| `src/lacunary/adapters` | Format translation (fixture interchange, fact contract) and the Pydantic AI capability. |
+| `src/lacunary/cli.py`, `src/lacunary/bench.py` | The `lacunary` command and the benchmark harness. |
 | `contracts/`, `fixtures/` | The portable contract and worked case. Not used by the runtime. |
 | `checks/verify.py` | The handoff's independent reference checker, kept unmodified as a test oracle. |
 | `docs/spec/` | Specification, requirement and test CSVs, original handoff notes. |
 | `docs/decisions/` | Decision records: what was chosen where the spec is silent or strict, and why. |
+| `docs/*.md` | Building and compatibility, writing providers, data handling, evaluation method, performance. |
+| `benchmarks/results/` | Raw benchmark measurements with their method and environment. |
 
 ## Try it
 
@@ -95,4 +101,6 @@ uv run pytest
 scripts/gate.sh          # the full local gate on a clean worktree of HEAD
 ```
 
-The gate runs lint, formatting, strict typing, the import-layer contract, the tests on Python 3.11 and 3.15, the handoff's reference checker, an offline install of the built wheel running the example (`scripts/clean_install.sh`), and the release mutation checks (`scripts/mutation_checks.py`): the suite must fail if a duplicate earns extra credit, a stale result stays current or an unreadable document drops out of scope.
+The gate runs lint, formatting, strict typing, the import-layer contract, the tests on Python 3.11 and 3.15, the handoff's reference checker, an offline install of the built wheel running the example (`scripts/clean_install.sh`), and the release mutation checks (`scripts/mutation_checks.py`): the suite must fail if a duplicate earns extra credit, a stale result stays current or an unreadable document drops out of scope. Last, it saves a tiny-profile benchmark beside its logs.
+
+See `docs/building.md` for wheels, compatibility and upgrades, `CHANGELOG.md` for what changed, and `SECURITY.md` to report a vulnerability.

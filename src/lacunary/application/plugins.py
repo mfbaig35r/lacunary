@@ -70,6 +70,8 @@ class Plugins:
         self.timeout = timeout
         self._discover = discover or _installed
         self.loaded: dict[str, PluginInfo] = {}
+        self.timeouts = 0
+        self.failures = 0
 
     def available(self) -> list[str]:
         return sorted(self._discover())
@@ -96,9 +98,11 @@ class Plugins:
         try:
             result = future.result(timeout=self.timeout)
         except FutureTimeout:
+            self.timeouts += 1
             log.warning("plugin %s %s timed out after %ss", name, version, self.timeout)
             raise PluginTimeout(f"{name} did not answer within {self.timeout}s") from None
         except Exception as exc:
+            self.failures += 1
             log.warning("plugin %s %s failed: %s", name, version, type(exc).__name__)
             raise
         finally:

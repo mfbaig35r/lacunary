@@ -90,6 +90,7 @@ class Health:
     unresolved_chunks: int = 0
     cache_hits: int = 0
     nested_deduplicated: int = 0
+    retried: int = 0
     truncated_captures: int = 0
     duplicate_instrumentation: int = 0
     pending_at_exit: int = 0

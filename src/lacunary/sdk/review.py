@@ -34,6 +34,7 @@ from lacunary.application import (
     Executor,
     Ledger,
     OwnerAuthorizer,
+    Plugins,
     TelemetrySink,
 )
 from lacunary.application.ledger import utc_now
@@ -263,14 +264,16 @@ class Review(CaptureMixin):
             notes.append("no executor: next actions are recommendations only")
         return replace(caps, notes=tuple(notes))
 
-    def health_report(self, scope: Scope) -> dict[str, Any]:
+    def health_report(self, scope: Scope, plugins: Plugins | None = None) -> dict[str, Any]:
         """Recorder health (OPS-01). The capture counters live in this process, so they are
-        reported even when the event store cannot be read."""
+        reported even when the event store cannot be read. Pass the host's `Plugins` to include
+        plugin timeouts and failures."""
         h = self._health
         latencies = sorted(self._latencies)
         report: dict[str, Any] = {
             "capture": {
                 "accepted": h.accepted,
+                "retried": h.retried,
                 "deduplicated": h.deduplicated,
                 "rejected": h.rejected,
                 "dropped": h.failed,
@@ -291,6 +294,12 @@ class Review(CaptureMixin):
             },
             "capture_health": "unknown" if h.capture_unknown else "ok",
         }
+        if plugins is not None:
+            report["plugins"] = {
+                "loaded": {name: info.version for name, info in plugins.loaded.items()},
+                "timeouts": plugins.timeouts,
+                "failures": plugins.failures,
+            }
         try:
             state = self.ledger.state(scope)
             stored = self.ledger.store.head(scope).projection

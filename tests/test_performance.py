@@ -135,3 +135,24 @@ def test_the_benchmark_command(tmp_path: Path, capsys: pytest.CaptureFixture[str
     capsys.readouterr()
     assert main([*args, "--repetitions", "2"]) == 2
     assert "five measured repetitions" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_a_store_holding_the_earlier_full_projection_still_verifies(tmp_path: Path) -> None:
+    import sqlite3
+
+    from lacunary.application import projection
+    from lacunary.domain.codec import canonical
+
+    store = SqliteStore(tmp_path / "review.db")
+    ledger = Ledger(store)
+    _load(ledger)
+    full = canonical(projection(ledger.state(SCOPE))).decode()
+    store.close()
+    with sqlite3.connect(tmp_path / "review.db") as raw:  # as the previous release wrote it
+        raw.execute("UPDATE streams SET projection = ?", (full,))
+    store = SqliteStore(tmp_path / "review.db")
+    assert Ledger(store).verify(SCOPE).level == "local"
+    with sqlite3.connect(tmp_path / "review.db") as raw:
+        raw.execute("UPDATE streams SET projection = replace(projection, '\"next\":', '\"nxt\":')")
+    assert Ledger(store).verify(SCOPE).level == "failed"
+    store.close()

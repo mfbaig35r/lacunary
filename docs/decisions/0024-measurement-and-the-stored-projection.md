@@ -1,7 +1,7 @@
 # 0024. Measurement, and storing the projection position instead of the projection
 
 - Status: Provisional, awaiting owner review
-- Effective: 0.0.1 (this change)
+- Effective: 0.0.1 (8001e0a)
 - Requirements: PER-01, PER-02, PER-03, TXN-01, RPL-01
 
 ## Decision
