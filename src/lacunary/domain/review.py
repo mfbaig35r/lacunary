@@ -8,7 +8,7 @@ from enum import StrEnum
 
 from lacunary.domain.facts import Citation
 from lacunary.domain.metrics import Coverage
-from lacunary.domain.model import Scope
+from lacunary.domain.model import Completeness, Exclusion, Expected, Scope
 
 
 class Status(StrEnum):
@@ -30,7 +30,9 @@ class ReopenCode(StrEnum):
 
 
 class Operation(StrEnum):
-    REPAIR_SOURCE = "repair_source"  # make a blocking document available
+    RESOLVE_APPLICABILITY = "resolve_applicability"  # decide whether the question applies
+    OBTAIN_MISSING = "obtain_missing"  # supply an expected document that is missing
+    REPAIR_SOURCE = "repair_source"  # make an unreadable or partly parsed document usable
     DELIVER_UNITS = "deliver_units"  # put exact versioned units in front of the assessor
     ASSESS = "assess"  # evidence is complete; record a qualifying answer
 
@@ -83,6 +85,23 @@ class NextAction:
 
 
 @dataclass(frozen=True, slots=True)
+class Inventory:
+    """Denominator health for the active snapshot (INV-02, INV-03)."""
+
+    completeness: Completeness
+    watermark: str | None
+    documents: dict[str, int]  # supplied documents by parse state
+    partial_regions: dict[str, tuple[str, ...]]
+    excluded: tuple[Exclusion, ...]
+    excluded_weight: int  # known weight only
+    excluded_weight_unknown: int  # exclusions whose weight is unknown
+    expected_missing: tuple[Expected, ...]
+    inapplicable: dict[str, str | None]  # question -> reason
+    undecided: tuple[str, ...]  # questions with unknown applicability
+    unenumerated: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Summary:
     scope: Scope | None
     seq: int
@@ -97,6 +116,7 @@ class Summary:
     activity: dict[str, int]
     unbound_refs: int
     open_calls: tuple[str, ...]
+    inventory: Inventory | None
 
 
 @dataclass(frozen=True, slots=True)

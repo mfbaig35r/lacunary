@@ -11,6 +11,7 @@ from lacunary.domain import (
     AssessmentRecorded,
     CallEnded,
     CallStarted,
+    Completeness,
     DeliveryRecorded,
     ErrorCode,
     Fact,
@@ -22,7 +23,7 @@ from lacunary.domain import (
     ReopenCode,
     RetrievalRecorded,
 )
-from lacunary.domain.model import UNBOUND
+from lacunary.domain.model import UNBOUND, Applicability, Document, Exclusion, Expected, Manifest
 from lacunary.engine.state import ReviewState
 
 MODEL_BOUNDARY = "model"
@@ -126,25 +127,31 @@ def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
     questions = _index(manifest.questions, lambda q: q.key, ErrorCode.DUPLICATE_QUESTION, fact)
     documents = _index(manifest.documents, lambda d: d.id, ErrorCode.DUPLICATE_DOCUMENT, fact)
 
+    expected = _index(manifest.expected, lambda e: e.id, ErrorCode.DUPLICATE_DOCUMENT, fact)
+    excluded = _index(manifest.exclusions, lambda x: x.document, ErrorCode.DUPLICATE_DOCUMENT, fact)
+
     for unit in manifest.units:
         identity = (unit.doc, unit.rev)
         bound = state.unit_identity.setdefault(unit.ref, identity)
         _require(bound == identity, ErrorCode.REUSED_UNIT, fact, f"{unit.ref} names {bound}")
         doc = documents.get(unit.doc)
         _require(
-            doc is not None and doc.rev == unit.rev and doc.state is ParseState.PARSED,
+            doc is not None and doc.rev == unit.rev and doc.state is not ParseState.UNPARSED,
             ErrorCode.BAD_REVISION,
             fact,
             f"{unit.ref} needs parsed {unit.doc}@{unit.rev}",
         )
+        _require(unit.doc not in excluded, ErrorCode.EXCLUDED_MEMBER, fact, unit.ref)
     for question in manifest.questions:
         _require(set(question.requires) <= units.keys(), ErrorCode.UNKNOWN_UNIT, fact, question.key)
         _require(
-            set(question.blocked_by) <= documents.keys(),
+            set(question.blocked_by) <= documents.keys() | expected.keys(),
             ErrorCode.UNKNOWN_DOCUMENT,
             fact,
             question.key,
         )
+    _check_accounting(manifest, documents, expected, excluded, fact)
+    questions = {key: q for key, q in questions.items() if q.eligible}
 
     reopened: list[Reopen] = []
     for key, assessment_id in list(state.current.items()):
@@ -159,8 +166,52 @@ def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
     state.reopened = {k: r for k, r in state.reopened.items() if k in questions}
 
     state.snapshot = fact.snapshot
+    state.manifest = manifest
     state.documents, state.units, state.questions = documents, units, questions
     return reopened
+
+
+def _check_accounting(
+    manifest: Manifest,
+    documents: dict[str, Document],
+    expected: dict[str, Expected],
+    excluded: dict[str, Exclusion],
+    fact: Fact,
+) -> None:
+    """Document accounting rules that keep the denominator honest (INV-02, INV-03)."""
+    _require(
+        not documents.keys() & expected.keys(),
+        ErrorCode.DUPLICATE_DOCUMENT,
+        fact,
+        "a supplied document cannot also be expected but missing",
+    )
+    _require(
+        excluded.keys() <= documents.keys(),
+        ErrorCode.UNKNOWN_DOCUMENT,
+        fact,
+        "an exclusion names a document that was not supplied",
+    )
+    for doc in documents.values():
+        _require(
+            not doc.unmapped or doc.state is ParseState.PARTIAL,
+            ErrorCode.INVALID_MANIFEST,
+            fact,
+            f"{doc.id} lists unmapped regions but is not partially parsed",
+        )
+    _require(
+        not manifest.unenumerated or manifest.completeness is not Completeness.COMPLETE,
+        ErrorCode.INVALID_MANIFEST,
+        fact,
+        "a complete inventory cannot list unenumerated candidates",
+    )
+    for question in manifest.questions:
+        _require(
+            question.applicability is Applicability.APPLICABLE
+            or bool(question.applicability_reason),
+            ErrorCode.INVALID_MANIFEST,
+            fact,
+            f"{question.key} needs a reason for its applicability decision",
+        )
 
 
 def _reopen(
@@ -171,7 +222,7 @@ def _reopen(
         codes.append(ReopenCode.DEPENDENCY_CHANGED)
     if (old.subject, old.objective) != (new.subject, new.objective):
         codes.append(ReopenCode.DEFINITION_CHANGED)
-    if set(old.blocked_by) != set(new.blocked_by):
+    if set(old.blockers) != set(new.blockers):
         codes.append(ReopenCode.NEWLY_BLOCKED)
     return Reopen(
         question=new.key,
@@ -210,7 +261,7 @@ def _assess(state: ReviewState, fact: AssessmentRecorded) -> None:
     question = state.questions.get(fact.question)
     if question is None:
         raise Rejected(ErrorCode.UNKNOWN_QUESTION, fact.event_id, fact.question)
-    _require(not question.blocked_by, ErrorCode.BLOCKED, fact, f"{question.key} is blocked")
+    _require(not question.blockers, ErrorCode.BLOCKED, fact, f"{question.key} is blocked")
     _require(
         fact.assessment_id not in state.assessments,
         ErrorCode.DUPLICATE_ASSESSMENT,

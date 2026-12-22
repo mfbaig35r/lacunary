@@ -252,7 +252,7 @@ def diagnose(state: ReviewState, label: Label) -> MissCause:
     question = state.questions.get(label.question)
     if question is None:
         return MissCause.WRONGLY_EXCLUDED
-    if question.blocked_by:
+    if question.blockers:
         return MissCause.BLOCKED
     if label.question in state.reopened:
         return MissCause.STALE

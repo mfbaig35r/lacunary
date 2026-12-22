@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from lacunary.application.ledger import Verification
-from lacunary.domain import Coverage, Gap, Ratio, Status
+from lacunary.domain import Completeness, Coverage, Gap, Inventory, ParseState, Ratio, Status
 from lacunary.domain.codec import encode_scope
 from lacunary.engine import ReviewState, explain, next_action, rank, summarize
 
@@ -31,13 +31,16 @@ def build_report(
     summary = summarize(state)
     ranked = rank(state)
     action = next_action(state)
-    bound = summary.snapshot is not None
+    stock = summary.inventory
+    withheld = _withheld(stock)
     limitations = [
         "Delivery is measured at the model boundary only.",
         "Local verification detects accidental corruption, not deliberate rewriting of the file.",
     ]
-    if not bound:
+    if stock is None:
         limitations.insert(0, "No inventory has been published: activity only, no percentages.")
+    else:
+        limitations[:0] = _inventory_limitations(stock)
     if state.open_calls:
         limitations.append(
             f"{len(state.open_calls)} controlled calls have no recorded outcome. Reconcile them "
@@ -57,7 +60,7 @@ def build_report(
         "seq": summary.seq,
         "method": METHOD,
         "coverage": {
-            name: _coverage(getattr(summary, name), bound)
+            name: _coverage(getattr(summary, name), withheld)
             for name in ("retrieved", "delivered", "analyzed", "questions")
         },
         "statuses": counts,
@@ -76,6 +79,7 @@ def build_report(
         "gaps": [_gap(g) for g in ranked.actionable[:gap_limit]],
         "activity": summary.activity,
         "unbound_refs": summary.unbound_refs,
+        "inventory": None if stock is None else _inventory(stock),
         "unresolved_calls": [
             {
                 "call_id": c.call_id,
@@ -106,6 +110,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"Snapshot {report['snapshot'] or 'none'} at sequence {report['seq']}. "
         f"Integrity: {report['integrity']['level']} through {report['integrity']['position']}.",
         "",
+        *_inventory_line(report["inventory"]),
         "## Coverage",
         "",
         "| Measure | Count | Weight |",
@@ -150,16 +155,110 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _coverage(coverage: Coverage, bound: bool) -> dict[str, Any]:
-    return {"count": _ratio(coverage.count, bound), "weight": _ratio(coverage.weight, bound)}
+def _inventory_line(inventory: dict[str, Any] | None) -> list[str]:
+    if inventory is None:
+        return []
+    docs = inventory["supplied_documents"]
+    missing = len(inventory["expected_missing"])
+    return [
+        f"Inventory {inventory['completeness']}: {docs['total']} supplied documents "
+        f"({docs['parsed']} parsed, {docs['partial']} partial, {docs['unparsed']} unreadable, "
+        f"{docs['excluded']} excluded); {missing} expected but missing.",
+        "",
+    ]
 
 
-def _ratio(ratio: Ratio, bound: bool) -> dict[str, Any]:
-    percent = ratio.percent() if bound else None
-    reason = None
-    if not bound:
-        reason = "no inventory published"
-    elif percent is None:
+def _withheld(stock: Inventory | None) -> str | None:
+    """Why global percentages cannot be shown, if they cannot (INV-02)."""
+    if stock is None:
+        return "no inventory published"
+    if stock.completeness is not Completeness.COMPLETE:
+        return f"inventory enumeration is {stock.completeness}"
+    return None
+
+
+def _inventory_limitations(stock: Inventory) -> list[str]:
+    notes = []
+    if stock.completeness is not Completeness.COMPLETE:
+        notes.append(
+            f"Inventory enumeration is {stock.completeness}: pairs count known items only and "
+            "no percentage is given."
+        )
+    for candidate in stock.unenumerated:
+        notes.append(f"Not enumerated: {candidate}.")
+    unreadable = stock.documents.get(str(ParseState.UNPARSED), 0)
+    if unreadable:
+        notes.append(
+            f"{_plural(unreadable, 'supplied document is', 'supplied documents are')} "
+            "unreadable and contribute no units."
+        )
+    for doc, regions in stock.partial_regions.items():
+        notes.append(f"{doc} is partially parsed; unmapped: {', '.join(regions) or 'unknown'}.")
+    for x in stock.excluded:
+        weight = "unknown weight" if x.weight is None else f"weight {x.weight}"
+        expiry = f", expires {x.expires}" if x.expires else ""
+        notes.append(
+            f"{x.document} is excluded from review: {x.reason} ({x.actor}, {x.decided_at}, "
+            f"{weight}{expiry})."
+        )
+    if stock.expected_missing:
+        missing = ", ".join(e.id for e in stock.expected_missing)
+        notes.append(f"Expected but not supplied: {missing}.")
+    if stock.undecided:
+        notes.append(f"Applicability undecided, so blocked: {', '.join(stock.undecided)}.")
+    if stock.inapplicable:
+        notes.append(
+            f"Ruled inapplicable and outside the denominator: {', '.join(stock.inapplicable)}."
+        )
+    return notes
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _inventory(stock: Inventory) -> dict[str, Any]:
+    return {
+        "completeness": str(stock.completeness),
+        "watermark": stock.watermark,
+        "supplied_documents": {
+            **stock.documents,
+            "excluded": len(stock.excluded),
+            "total": sum(stock.documents.values()) + len(stock.excluded),
+        },
+        "partial_regions": {k: list(v) for k, v in stock.partial_regions.items()},
+        "excluded": [
+            {
+                "document": x.document,
+                "reason": x.reason,
+                "actor": x.actor,
+                "decided_at": x.decided_at,
+                "expires": x.expires,
+                "weight": x.weight,
+            }
+            for x in stock.excluded
+        ],
+        "excluded_weight": {
+            "known": stock.excluded_weight,
+            "unknown_count": stock.excluded_weight_unknown,
+        },
+        "expected_missing": [
+            {"id": e.id, "description": e.description} for e in stock.expected_missing
+        ],
+        "inapplicable_questions": dict(stock.inapplicable),
+        "undecided_questions": list(stock.undecided),
+        "unenumerated": list(stock.unenumerated),
+    }
+
+
+def _coverage(coverage: Coverage, withheld: str | None) -> dict[str, Any]:
+    return {"count": _ratio(coverage.count, withheld), "weight": _ratio(coverage.weight, withheld)}
+
+
+def _ratio(ratio: Ratio, withheld: str | None) -> dict[str, Any]:
+    percent = None if withheld else ratio.percent()
+    reason = withheld
+    if withheld is None and percent is None:
         reason = "empty or zero-weight population"
     return {
         "pair": ratio.as_pair(),

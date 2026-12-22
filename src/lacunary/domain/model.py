@@ -23,9 +23,29 @@ class Scope:
     collection: str
 
 
+APPLICABILITY_BLOCKER = ":applicability"
+"""Blocker marker for a question whose applicability is not yet decided (INV-03)."""
+
+
 class ParseState(StrEnum):
     PARSED = "parsed"
-    UNPARSED = "unparsed"
+    PARTIAL = "partial"  # some regions mapped to units, others listed as unmapped
+    UNPARSED = "unparsed"  # unreadable: counted once, never given invented units
+
+
+class Completeness(StrEnum):
+    """How completely the host enumerated the collection. Separate from parse quality: a complete
+    enumeration can still contain unreadable files (INV-02)."""
+
+    UNKNOWN = "unknown"
+    PARTIAL = "partial"
+    COMPLETE = "complete"
+
+
+class Applicability(StrEnum):
+    APPLICABLE = "applicable"
+    INAPPLICABLE = "inapplicable"  # leaves the denominator; keeps its reason
+    UNKNOWN = "unknown"  # stays in the denominator, blocked until decided
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +53,30 @@ class Document:
     id: str
     rev: str
     state: ParseState
+    unmapped: tuple[str, ...] = ()
+    """Locators of regions a partial parse could not map to units, such as "pages 4-6"."""
+
+
+@dataclass(frozen=True, slots=True)
+class Exclusion:
+    """A supplied document deliberately left out of review. Its units are not eligible."""
+
+    document: str
+    reason: str
+    actor: str
+    decided_at: str
+    expires: str | None = None
+    weight: int | None = None
+    """Known risk weight left out of scope, or None when unknown."""
+
+
+@dataclass(frozen=True, slots=True)
+class Expected:
+    """A document the inventory says should exist but was not supplied, such as a referenced
+    schedule. Counted apart from supplied documents; questions may be blocked by it."""
+
+    id: str
+    description: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +103,18 @@ class Question:
     requires: tuple[str, ...]
     blocked_by: tuple[str, ...]
     weight: int
+    applicability: Applicability = Applicability.APPLICABLE
+    applicability_reason: str | None = None
+
+    @property
+    def eligible(self) -> bool:
+        return self.applicability is not Applicability.INAPPLICABLE
+
+    @property
+    def blockers(self) -> tuple[str, ...]:
+        """Documents, missing items or an undecided applicability that prevent an answer."""
+        undecided = self.applicability is Applicability.UNKNOWN
+        return (*self.blocked_by, APPLICABILITY_BLOCKER) if undecided else self.blocked_by
 
     def same_definition(self, other: Question) -> bool:
         """True when an answer to `other` still answers this one. Weight alone never reopens."""
@@ -67,13 +123,24 @@ class Question:
             and self.objective == other.objective
             and set(self.requires) == set(other.requires)
             and set(self.blocked_by) == set(other.blocked_by)
+            and self.applicability == other.applicability
         )
 
 
 @dataclass(frozen=True, slots=True)
 class Manifest:
-    """Complete normalized membership of a snapshot, as published, in the order received."""
+    """Normalized membership of a snapshot, as published, in the order received.
+
+    `completeness` has no default: whoever publishes an inventory must say how complete it is.
+    """
 
     documents: tuple[Document, ...]
     units: tuple[Unit, ...]
     questions: tuple[Question, ...]
+    completeness: Completeness
+    watermark: str | None = None
+    exclusions: tuple[Exclusion, ...] = ()
+    expected: tuple[Expected, ...] = ()
+    unenumerated: tuple[str, ...] = ()
+    """Candidate items the host knows of but could not enumerate. Requires a non-complete
+    inventory."""

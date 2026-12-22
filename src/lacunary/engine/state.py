@@ -9,6 +9,7 @@ from lacunary.domain import (
     CallStarted,
     Document,
     Fact,
+    Manifest,
     Question,
     Reopen,
     Scope,
@@ -30,7 +31,8 @@ class ReviewState:
     snapshot: str | None = None
     seen: dict[str, Fact] = field(default_factory=dict)
 
-    # The active snapshot's membership.
+    # The active snapshot: its manifest as published, and its eligible membership.
+    manifest: Manifest | None = None
     documents: dict[str, Document] = field(default_factory=dict)
     units: dict[str, Unit] = field(default_factory=dict)
     questions: dict[str, Question] = field(default_factory=dict)
@@ -62,6 +64,7 @@ class ReviewState:
             head=self.head,
             snapshot=self.snapshot,
             seen=dict(self.seen),
+            manifest=self.manifest,
             documents=dict(self.documents),
             units=dict(self.units),
             questions=dict(self.questions),

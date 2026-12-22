@@ -5,6 +5,7 @@ No network, SQL, clocks or implicit randomness. A native engine must satisfy the
 
 from lacunary.engine.queries import (
     explain,
+    inventory,
     latest_delivery,
     next_action,
     rank,
@@ -19,6 +20,7 @@ __all__ = [
     "ReviewState",
     "apply_batch",
     "explain",
+    "inventory",
     "latest_delivery",
     "next_action",
     "rank",

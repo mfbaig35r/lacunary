@@ -13,6 +13,7 @@ Gate A (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
 - [x] 03 SQLite event store, atomic receipts, replay
 - [x] 04 Direct API, decorators, local report
 - [x] 05 Amendment case and baseline evaluation from a clean wheel, offline
+- [x] Document accounting: inventory completeness, partial parses, exclusions, expected-but-missing documents, applicability
 
 ## Use
 

@@ -15,11 +15,25 @@ from lacunary.domain.facts import (
     RetrievalRecorded,
 )
 from lacunary.domain.metrics import Coverage, Ratio
-from lacunary.domain.model import UNBOUND, Document, Manifest, ParseState, Question, Scope, Unit
+from lacunary.domain.model import (
+    APPLICABILITY_BLOCKER,
+    UNBOUND,
+    Applicability,
+    Completeness,
+    Document,
+    Exclusion,
+    Expected,
+    Manifest,
+    ParseState,
+    Question,
+    Scope,
+    Unit,
+)
 from lacunary.domain.review import (
     AssessmentRecord,
     Explanation,
     Gap,
+    Inventory,
     NextAction,
     Operation,
     Ranked,
@@ -30,21 +44,27 @@ from lacunary.domain.review import (
 )
 
 __all__ = [
+    "APPLICABILITY_BLOCKER",
     "UNBOUND",
+    "Applicability",
     "AssessmentRecord",
     "AssessmentRecorded",
     "CallEnded",
     "CallStarted",
     "CallStatus",
     "Citation",
+    "Completeness",
     "Coverage",
     "DeliveryRecorded",
     "Disposition",
     "Document",
     "ErrorCode",
+    "Exclusion",
+    "Expected",
     "Explanation",
     "Fact",
     "Gap",
+    "Inventory",
     "Manifest",
     "ManifestPublished",
     "NextAction",

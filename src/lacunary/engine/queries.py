@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from lacunary.domain import (
+    APPLICABILITY_BLOCKER,
+    Applicability,
     Coverage,
     ErrorCode,
     Explanation,
     Gap,
+    Inventory,
     NextAction,
     Operation,
+    ParseState,
     Question,
     Ranked,
     Rejected,
@@ -37,11 +41,36 @@ def summarize(state: ReviewState) -> Summary:
         activity=dict(state.activity),
         unbound_refs=len(state.unbound_refs),
         open_calls=tuple(state.open_calls),
+        inventory=inventory(state),
+    )
+
+
+def inventory(state: ReviewState) -> Inventory | None:
+    """How the active snapshot's denominator was formed, and what it leaves out."""
+    m = state.manifest
+    if m is None:
+        return None
+    excluded = {x.document for x in m.exclusions}
+    return Inventory(
+        completeness=m.completeness,
+        watermark=m.watermark,
+        documents={
+            str(s): sum(1 for d in m.documents if d.state is s and d.id not in excluded)
+            for s in ParseState
+        },
+        partial_regions={d.id: d.unmapped for d in m.documents if d.state is ParseState.PARTIAL},
+        excluded=m.exclusions,
+        excluded_weight=sum(x.weight for x in m.exclusions if x.weight is not None),
+        excluded_weight_unknown=sum(1 for x in m.exclusions if x.weight is None),
+        expected_missing=m.expected,
+        inapplicable={q.key: q.applicability_reason for q in m.questions if not q.eligible},
+        undecided=tuple(q.key for q in m.questions if q.applicability is Applicability.UNKNOWN),
+        unenumerated=m.unenumerated,
     )
 
 
 def status(state: ReviewState, question: Question) -> Status:
-    if question.blocked_by:
+    if question.blockers:
         return Status.BLOCKED
     if question.key in state.current:
         return Status.CURRENT
@@ -92,7 +121,7 @@ def explain(state: ReviewState, key: str) -> Explanation:
         status=status(state, question),
         requires=question.requires,
         delivered=tuple(ref for ref in question.requires if ref in state.delivered),
-        blockers=question.blocked_by,
+        blockers=question.blockers,
         current=state.assessments[current_id] if current_id else None,
         history=tuple(
             sorted(
@@ -107,8 +136,8 @@ def explain(state: ReviewState, key: str) -> Explanation:
 def _gap(state: ReviewState, question: Question) -> Gap:
     missing = tuple(ref for ref in question.requires if ref not in state.delivered)
     reusable = tuple(ref for ref in question.requires if ref in state.delivered)
-    if question.blocked_by:
-        operation = Operation.REPAIR_SOURCE
+    if question.blockers:
+        operation = _blocking_operation(state, question)
     elif missing:
         operation = Operation.DELIVER_UNITS
     else:
@@ -127,10 +156,41 @@ def _gap(state: ReviewState, question: Question) -> Gap:
         operation=operation,
         missing_units=missing,
         reusable_units=reusable,
-        blockers=question.blocked_by,
+        blockers=question.blockers,
         reopen=reopen,
         reason=_reason(state, question, operation, missing, reusable, reopen),
     )
+
+
+def _blocking_operation(state: ReviewState, question: Question) -> Operation:
+    if APPLICABILITY_BLOCKER in question.blockers:
+        return Operation.RESOLVE_APPLICABILITY
+    if any(b not in state.documents for b in question.blocked_by):
+        return Operation.OBTAIN_MISSING
+    return Operation.REPAIR_SOURCE
+
+
+def _describe_blocker(state: ReviewState, question: Question, blocker: str) -> str:
+    if blocker == APPLICABILITY_BLOCKER:
+        return f"its applicability is undecided ({question.applicability_reason})"
+    doc = state.documents.get(blocker)
+    if doc is None:
+        assert state.manifest is not None
+        found = next((e for e in state.manifest.expected if e.id == blocker), None)
+        detail = f" ({found.description})" if found else ""
+        return f"{blocker} is expected but missing{detail}"
+    if doc.state is ParseState.PARTIAL:
+        return f"{blocker} is partially parsed (unmapped: {', '.join(doc.unmapped) or 'unknown'})"
+    if doc.state is ParseState.UNPARSED:
+        return f"{blocker} is unparsed"
+    return f"{blocker} is unavailable"
+
+
+_BLOCKED_NEXT = {
+    Operation.RESOLVE_APPLICABILITY: "Decide whether the question applies.",
+    Operation.OBTAIN_MISSING: "Obtain the missing document.",
+    Operation.REPAIR_SOURCE: "Repair or replace the source.",
+}
 
 
 def _reason(
@@ -148,9 +208,9 @@ def _reason(
             f"{question.key} reopened at seq {reopen.seq} ({reopen.from_snapshot} to "
             f"{reopen.to_snapshot}): {_change(reopen)}."
         )
-    if operation is Operation.REPAIR_SOURCE:
-        docs = ", ".join(f"{d} is {state.documents[d].state}" for d in question.blocked_by)
-        parts.append(f"{question.key} is blocked: {docs}. Repair or replace the source.")
+    if operation in _BLOCKED_NEXT:
+        why = "; ".join(_describe_blocker(state, question, b) for b in question.blockers)
+        parts.append(f"{question.key} is blocked: {why}. {_BLOCKED_NEXT[operation]}")
     elif operation is Operation.DELIVER_UNITS:
         parts.append(f"Deliver {', '.join(missing)} in full.")
         if reusable:

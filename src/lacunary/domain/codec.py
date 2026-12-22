@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import asdict
 from typing import Any
 
 from lacunary.domain.facts import (
@@ -22,7 +23,18 @@ from lacunary.domain.facts import (
     ManifestPublished,
     RetrievalRecorded,
 )
-from lacunary.domain.model import Document, Manifest, ParseState, Question, Scope, Unit
+from lacunary.domain.model import (
+    Applicability,
+    Completeness,
+    Document,
+    Exclusion,
+    Expected,
+    Manifest,
+    ParseState,
+    Question,
+    Scope,
+    Unit,
+)
 
 
 def canonical(value: Any) -> bytes:
@@ -95,25 +107,7 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
 def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
     match fact:
         case ManifestPublished(manifest=m):
-            return "manifest.published", {
-                "documents": [
-                    {"id": d.id, "rev": d.rev, "state": str(d.state)} for d in m.documents
-                ],
-                "units": [
-                    {"ref": u.ref, "doc": u.doc, "rev": u.rev, "weight": u.weight} for u in m.units
-                ],
-                "questions": [
-                    {
-                        "id": q.key,
-                        "subject": q.subject,
-                        "objective": q.objective,
-                        "requires": list(q.requires),
-                        "blocked_by": list(q.blocked_by),
-                        "weight": q.weight,
-                    }
-                    for q in m.questions
-                ],
-            }
+            return "manifest.published", encode_manifest(m)
         case RetrievalRecorded():
             return "retrieval.recorded", {"refs": list(fact.refs)}
         case DeliveryRecorded():
@@ -146,10 +140,38 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
     raise TypeError(f"unsupported fact type {type(fact).__name__}")
 
 
+def encode_manifest(m: Manifest) -> dict[str, Any]:
+    """Optional fields are written only when they differ from their defaults, so a manifest in
+    the projection/1 fixture shape encodes to exactly that shape."""
+    payload: dict[str, Any] = {
+        "documents": [
+            _drop_empty(
+                {"id": d.id, "rev": d.rev, "state": str(d.state), "unmapped": list(d.unmapped)}
+            )
+            for d in m.documents
+        ],
+        "units": [{"ref": u.ref, "doc": u.doc, "rev": u.rev, "weight": u.weight} for u in m.units],
+        "questions": [_encode_question(q) for q in m.questions],
+    }
+    if m.completeness is not Completeness.COMPLETE:
+        payload["completeness"] = str(m.completeness)
+    optional = {
+        "watermark": m.watermark,
+        "exclusions": [_drop_empty(asdict(x)) for x in m.exclusions],
+        "expected": [asdict(x) for x in m.expected],
+        "unenumerated": list(m.unenumerated),
+    }
+    return payload | _drop_empty(optional)
+
+
 def decode_manifest(payload: Mapping[str, Any]) -> Manifest:
+    """A manifest without `completeness` is complete: the projection/1 contract defines each
+    fixture manifest as complete normalized membership. Hosts with a partial or unknown
+    enumeration must say so."""
     return Manifest(
         documents=tuple(
-            Document(d["id"], d["rev"], ParseState(d["state"])) for d in payload["documents"]
+            Document(d["id"], d["rev"], ParseState(d["state"]), tuple(d.get("unmapped", ())))
+            for d in payload["documents"]
         ),
         units=tuple(Unit(u["ref"], u["doc"], u["rev"], u["weight"]) for u in payload["units"]),
         questions=tuple(
@@ -160,7 +182,34 @@ def decode_manifest(payload: Mapping[str, Any]) -> Manifest:
                 requires=tuple(q["requires"]),
                 blocked_by=tuple(q["blocked_by"]),
                 weight=q["weight"],
+                applicability=Applicability(q.get("applicability", "applicable")),
+                applicability_reason=q.get("applicability_reason"),
             )
             for q in payload["questions"]
         ),
+        completeness=Completeness(payload.get("completeness", "complete")),
+        watermark=payload.get("watermark"),
+        exclusions=tuple(Exclusion(**x) for x in payload.get("exclusions", ())),
+        expected=tuple(Expected(**x) for x in payload.get("expected", ())),
+        unenumerated=tuple(payload.get("unenumerated", ())),
     )
+
+
+def _encode_question(q: Question) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": q.key,
+        "subject": q.subject,
+        "objective": q.objective,
+        "requires": list(q.requires),
+        "blocked_by": list(q.blocked_by),
+        "weight": q.weight,
+    }
+    if q.applicability is not Applicability.APPLICABLE:
+        row["applicability"] = str(q.applicability)
+    if q.applicability_reason is not None:
+        row["applicability_reason"] = q.applicability_reason
+    return row
+
+
+def _drop_empty(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in row.items() if v not in (None, [], ())}
