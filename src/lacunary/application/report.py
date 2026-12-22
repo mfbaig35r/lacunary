@@ -55,7 +55,11 @@ def build_report(
     policy: Policy = DEFAULT_POLICY,
     generated_at: str | None = None,
     as_of: int | None = None,
+    actor: str | None = None,
+    own_run: str | None = None,
 ) -> dict[str, Any]:
+    """`actor` narrows the answer listings to one actor; coverage always counts every actor.
+    `own_run` is the reporting session's run, which is not flagged as incomplete."""
     summary = summarize(state)
     ranked = rank(state)
     action = next_action(state)
@@ -90,9 +94,19 @@ def build_report(
             f"{summary.unbound_refs} references were observed before any inventory and are "
             "excluded from coverage."
         )
+    other_runs = sorted(r for r in state.open_runs if r != own_run)
+    if other_runs:
+        limitations.append(
+            f"{len(other_runs)} other runs have no end marker: they are still running or "
+            "stopped without closing, and their work may be incomplete."
+        )
     counts = {str(s): 0 for s in Status}
     for status in summary.statuses.values():
         counts[str(status)] += 1
+
+    def shown(assessment_id: str) -> bool:
+        return actor is None or state.assessments[assessment_id].actor == actor
+
     return {
         "scope": None if summary.scope is None else encode_scope(summary.scope),
         "snapshot": summary.snapshot,
@@ -103,7 +117,9 @@ def build_report(
             "policy": policy.revision,
             "metrics": METRICS_REVISION,
             "boundary": policy.boundary,
-            "actors": "all actors",
+            "actors": "all actors" if actor is None else f"answers by {actor}",
+            "ranker": "default",
+            "order": "highest risk weight first, then most required units undelivered, then ID",
             "generated_at": generated_at,
             "blocked": counts[str(Status.BLOCKED)],
             "stale": counts[str(Status.STALE)],
@@ -133,6 +149,7 @@ def build_report(
                 "adverse": state.assessments[assessment_id].adverse,
             }
             for key, assessment_id in sorted(summary.current.items())
+            if shown(assessment_id)
         ],
         "stale": [_gap(g) for g in ranked.actionable if g.status is Status.STALE],
         "blocked": [_gap(g) for g in ranked.blocked],
@@ -157,6 +174,28 @@ def build_report(
             for o in objective_coverage(state).values()
         ],
         "adverse_open_remediation": list(summary.adverse),
+        "denominator": _denominator(state, stock),
+        "exclusions": {
+            "documents": 0 if stock is None else len(stock.excluded),
+            "inapplicable_questions": 0 if stock is None else len(stock.inapplicable),
+            "references_before_inventory": summary.unbound_refs,
+            "unmapped_byte_ranges": summary.unmapped_spans,
+            "outside_this_view": "withheld" if state.restricted else "none",
+        },
+        "issues": {
+            "adverse_findings": len(summary.adverse),
+            "conflicting_answers": len(state.conflicts),
+            "stale": counts[str(Status.STALE)],
+            "blocked": counts[str(Status.BLOCKED)],
+            "open_degradations": len(state.degraded),
+            "unresolved_calls": len(state.open_calls),
+            "unconfirmed_deliveries": len(state.claimed),
+            "incomplete_runs": len(other_runs),
+        },
+        "cost": {
+            "calls": {k: v for k, v in summary.activity.items() if k.startswith("calls_")},
+            "spend": "not recorded: the ledger counts calls; hosts report spend",
+        },
         "capture": {
             "open_degradations": [
                 {"event": eid, "reason": d.reason, "missing": list(d.missing), "seq": d.seq}
@@ -276,6 +315,33 @@ def render_markdown(report: dict[str, Any]) -> str:
             "outcome unknown"
             for c in report["unresolved_calls"]
         ]
+    denominator = report["denominator"]
+    issues = ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in report["issues"].items() if n)
+    excluded = report["exclusions"]
+    calls = report["cost"]["calls"]
+    lines += [
+        "",
+        "## Denominator, exclusions and issues",
+        "",
+        f"- Denominator: {denominator['health']}"
+        + (f" ({'; '.join(denominator['reasons'])})" if denominator["reasons"] else ""),
+        f"- Excluded: {excluded['documents']} documents, {excluded['inapplicable_questions']} "
+        f"inapplicable questions, {excluded['references_before_inventory']} references before "
+        f"any inventory, {excluded['unmapped_byte_ranges']} unmapped byte ranges; material "
+        f"outside this view: {excluded['outside_this_view']}",
+        f"- Issues: {issues or 'none'}",
+        f"- Calls: {calls.get('calls_started', 0)} started, {calls.get('calls_ended', 0)} ended; "
+        f"spend {report['cost']['spend']}",
+        f"- Order: {report['basis']['order']} ({report['basis']['ranker']})",
+    ]
+    for evaluation in report.get("evaluations", []):
+        result = evaluation["result"]
+        lines += ["", "## Offline evaluation", "", evaluation["label"], ""]
+        lines.append(
+            f"Catch rate {result['catch_rate']['pair'][0]}/{result['catch_rate']['pair'][1]}, "
+            f"precision {result['precision']['pair'][0]}/{result['precision']['pair'][1]}, "
+            f"{result['sample']['abstentions']} abstentions."
+        )
     lines += ["", "## Limitations", ""]
     lines += [f"- {item}" for item in report["limitations"]]
     lines += ["", "## Method", "", report["method"], "", f"_{report['notice']}_", ""]
@@ -316,6 +382,50 @@ def _labels(state: ReviewState, stock: Inventory | None, as_of: int | None) -> l
     if state.conflicts:
         labels.append("provisional: conflicting answers await adjudication")
     return labels
+
+
+def _denominator(state: ReviewState, stock: Inventory | None) -> dict[str, Any]:
+    """Whether the denominator can be trusted, and why not when it cannot."""
+    reasons = []
+    if stock is None:
+        reasons.append("no inventory published")
+    else:
+        if stock.completeness is not Completeness.COMPLETE:
+            reasons.append(f"enumeration is {stock.completeness}")
+        if stock.expected_missing:
+            missing = len(stock.expected_missing)
+            reasons.append(f"{_plural(missing, 'expected document', 'expected documents')} missing")
+        unread = stock.documents.get("unparsed", 0) + stock.documents.get("partial", 0)
+        if unread:
+            reasons.append(f"{_plural(unread, 'document', 'documents')} unreadable or partly read")
+        if stock.excluded_weight_unknown:
+            unknown = stock.excluded_weight_unknown
+            reasons.append(f"{_plural(unknown, 'exclusion', 'exclusions')} of unknown weight")
+    if state.stale_inventory is not None:
+        reasons.append("the last inventory refresh failed")
+    health = "none" if stock is None else "healthy" if not reasons else "qualified"
+    return {"health": health, "reasons": reasons}
+
+
+def attach_evaluation(report: dict[str, Any], scorecard: dict[str, Any]) -> dict[str, Any]:
+    """Add an offline evaluation result to a report, labeled as such. Refused unless it names
+    its labeled benchmark set, sample size, scoring revision and date: an unlabeled matter has
+    no catch rate (UI-01, VAL-03)."""
+    required = ("corpus", "corpus_revision", "sample", "scoring_revision", "date")
+    missing = [k for k in required if not scorecard.get(k)]
+    if missing:
+        raise ValueError(f"an evaluation result needs {', '.join(missing)} to be shown")
+    sample = scorecard["sample"]
+    entry = {
+        "label": (
+            f"Labeled benchmark {scorecard['corpus']} revision {scorecard['corpus_revision']}, "
+            f"{sample['positives']} planted issues and {sample['negatives']} controls, scored "
+            f"{scorecard['date']} with {scorecard['scoring_revision']}. Not a catch rate for "
+            "this matter."
+        ),
+        "result": scorecard,
+    }
+    return {**report, "evaluations": [*report.get("evaluations", []), entry]}
 
 
 def _withheld(stock: Inventory | None) -> str | None:

@@ -26,3 +26,4 @@ Outcomes that change architecture, data handling, scoring or cost (DECIS-01). Pr
 | [0020. Ports with conformance checks, paged staging and verifiable packages](0020-ports-providers-and-packages.md) | Accepted |
 | [0021. Call markers in both modes, run markers, tokens and the Pydantic AI adapter](0021-capture-depth.md) | Provisional, awaiting owner review |
 | [0022. Configuration layers, host limits and the command line](0022-configuration-and-commands.md) | Provisional, awaiting owner review |
+| [0023. Report contents, abstentions and evaluation labels](0023-report-contents-and-evaluation-separation.md) | Provisional, awaiting owner review |

@@ -572,7 +572,8 @@ class Session:
     def history(self, question: str) -> tuple[AssessmentRecord, ...]:
         return explain(self._state(), question).history
 
-    def report(self, as_of: int | None = None) -> dict[str, Any]:
+    def report(self, as_of: int | None = None, actor: str | None = None) -> dict[str, Any]:
+        """The coverage report. `actor` narrows the answer listings; coverage counts everyone."""
         ledger = self._review.ledger
         report = build_report(
             self._state(as_of),
@@ -580,12 +581,14 @@ class Session:
             policy=ledger.policy,
             generated_at=ledger.now(),
             as_of=as_of,
+            actor=actor,
+            own_run=self.run_id,
         )
         report["versions"] = versions()
         return report
 
-    def report_markdown(self, as_of: int | None = None) -> str:
-        return render_markdown(self.report(as_of))
+    def report_markdown(self, as_of: int | None = None, actor: str | None = None) -> str:
+        return render_markdown(self.report(as_of, actor))
 
     def _state(self, as_of: int | None = None) -> ReviewState:
         """The ledger's state as this principal may see it, now or as of a position. Permissions
@@ -689,11 +692,11 @@ class AsyncSession:
     async def history(self, question: str) -> tuple[AssessmentRecord, ...]:
         return self.sync.history(question)
 
-    async def report(self) -> dict[str, Any]:
-        return self.sync.report()
+    async def report(self, as_of: int | None = None, actor: str | None = None) -> dict[str, Any]:
+        return self.sync.report(as_of, actor)
 
-    async def report_markdown(self) -> str:
-        return self.sync.report_markdown()
+    async def report_markdown(self, as_of: int | None = None, actor: str | None = None) -> str:
+        return self.sync.report_markdown(as_of, actor)
 
 
 class SessionContext:

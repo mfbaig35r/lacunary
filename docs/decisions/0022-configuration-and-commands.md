@@ -1,7 +1,7 @@
 # 0022. Configuration layers, host limits and the command line
 
 - Status: Provisional, awaiting owner review
-- Effective: 0.0.1 (this change)
+- Effective: 0.0.1 (572a604)
 - Requirements: CFG-02, CFG-03, CFG-04
 
 ## Decision

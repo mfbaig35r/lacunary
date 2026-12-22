@@ -23,6 +23,7 @@ from lacunary.domain import ErrorCode, Fact, Rejected, Scope
 from lacunary.domain.codec import encode_scope
 from lacunary.engine import DEFAULT_POLICY, Policy, ReviewState, apply_batch
 from lacunary.stores import GENESIS, DirectoryBlobStore, EventStore, record_digest
+from lacunary.stores.files import write_private
 from lacunary.stores.records import canonical_bytes, decode_record
 
 FORMAT = "lacunary-package/1"
@@ -70,7 +71,7 @@ def export_package(store: EventStore, scope: Scope, directory: Path, info: dict[
                 sort_keys=True,
             )
         )
-    (directory / "events.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_private(directory / "events.jsonl", "\n".join(lines) + "\n")
     meta = {
         "format": FORMAT,
         "scope": encode_scope(scope),
@@ -79,7 +80,7 @@ def export_package(store: EventStore, scope: Scope, directory: Path, info: dict[
         "head_digest": head.digest,
         **info,
     }
-    (directory / "package.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    write_private(directory / "package.json", json.dumps(meta, indent=2) + "\n")
     return directory
 
 

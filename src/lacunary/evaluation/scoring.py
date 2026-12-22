@@ -7,8 +7,13 @@ finding matches at most one issue and each issue at most one finding.
 
 Findings that are neither clearly right nor clearly wrong are not guessed at: a flag on an
 issue's question with another code or thinner evidence is pending adjudication, and a flag on an
-unlabeled question is missing a label. Neither counts as a true or false positive. Every miss is
-given a cause read from the ledger, so a miss can be traced to what the reviewer never saw.
+unlabeled question is missing a label. Neither counts as a true or false positive. A labeled
+question the reviewer never answered is an abstention: a control nobody looked at is not a true
+negative, so only explicitly cleared controls are counted as cleared. Every miss is given a cause
+read from the ledger, so a miss can be traced to what the reviewer never saw.
+
+Scorecards describe a labeled benchmark set and are kept apart from live review reports. A
+scorecard goes stale when anything in `RERUN_ON` changes; `needs_rerun` names what did.
 """
 
 from __future__ import annotations
@@ -24,6 +29,17 @@ from lacunary.domain import Coverage, Ratio
 from lacunary.engine import ReviewState, summarize
 
 SCORING_REVISION = "score/1"
+RERUN_ON = (
+    "model",
+    "prompt",
+    "adapter",
+    "schema",
+    "splitting",
+    "policy",
+    "planner",
+    "detector",
+)
+"""Configuration whose change invalidates a scorecard (VAL-03)."""
 CLEAR = "clear"
 """The finding code for an explicit clearance: the reviewer says there is no issue."""
 
@@ -119,6 +135,8 @@ class Scorecard:
     false_clearance_rate: Ratio
     coverage: Mapping[str, Coverage]
     efficiency: Mapping[str, Any] = field(default_factory=dict)
+    abstentions: tuple[str, ...] = ()  # labeled questions with no finding at all
+    cleared_controls: tuple[str, ...] = ()  # controls explicitly cleared, not merely unanswered
     scoring_revision: str = SCORING_REVISION
 
 
@@ -160,13 +178,20 @@ def score(
     cleared: list[str] = []
     unjudged: list[Unjudged] = []
 
+    abstentions: list[str] = []
+    cleared_controls: list[str] = []
+
     for label in key.labels:
         on_question = [(i, f) for i, f in enumerate(unique) if f.question == label.question]
+        if not on_question:
+            abstentions.append(label.issue_id)
         if not label.present:
             flags = [i for i, f in on_question if f.flag]
             used.update(flags)
             if flags:
                 false_positives.append(label.issue_id)
+            elif on_question:
+                cleared_controls.append(label.issue_id)
             continue
         match = next(
             (
@@ -245,7 +270,23 @@ def score(
             "questions": summary.questions,
         },
         efficiency=dict(efficiency or {}),
+        abstentions=tuple(abstentions),
+        cleared_controls=tuple(cleared_controls),
     )
+
+
+def needs_rerun(card: Scorecard, configuration: Mapping[str, Any]) -> tuple[str, ...]:
+    """What changed since the scorecard was produced, among the settings in `RERUN_ON`. A setting
+    recorded on only one side counts as changed: an unknown is not a match."""
+    return tuple(
+        name
+        for name in RERUN_ON
+        if (name in card.configuration or name in configuration)
+        and card.configuration.get(name, _MISSING) != configuration.get(name, _MISSING)
+    )
+
+
+_MISSING = object()
 
 
 def diagnose(state: ReviewState, label: Label) -> MissCause:
@@ -288,7 +329,12 @@ def to_json(card: Scorecard) -> dict[str, Any]:
         "date": card.date,
         "scoring_revision": card.scoring_revision,
         "configuration": dict(card.configuration),
-        "sample": {"positives": card.positives, "negatives": card.negatives},
+        "sample": {
+            "positives": card.positives,
+            "negatives": card.negatives,
+            "abstentions": len(card.abstentions),
+            "cleared_controls": len(card.cleared_controls),
+        },
         "catch_rate": ratio(card.catch_rate),
         "catch_rate_by_severity": {k: ratio(v) for k, v in card.catch_rate_by_severity.items()},
         "precision": ratio(card.precision),
@@ -310,6 +356,8 @@ def to_json(card: Scorecard) -> dict[str, Any]:
         "unjudged": [
             {"question": u.question, "code": u.code, "reason": u.reason} for u in card.unjudged
         ],
+        "abstentions": list(card.abstentions),
+        "cleared_controls": list(card.cleared_controls),
         "duplicates": card.duplicates,
         "coverage": {
             name: {"count": c.count.as_pair(), "weight": c.weight.as_pair()}
@@ -345,6 +393,8 @@ def render_markdown(cards: Sequence[Scorecard]) -> str:
         ("Questions answered (ledger)", lambda c: _pair(c.coverage["questions"].count)),
         ("Units delivered in full", lambda c: _pair(c.coverage["delivered"].count)),
         ("Unjudged findings", lambda c: str(len(c.unjudged))),
+        ("Abstentions (no answer)", lambda c: str(len(c.abstentions))),
+        ("Controls explicitly cleared", lambda c: f"{len(c.cleared_controls)}/{c.negatives}"),
     ]
     for name in first.efficiency:
         rows.append(

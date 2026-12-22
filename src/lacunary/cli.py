@@ -7,7 +7,8 @@ written anywhere except a path given with `--out`. Commands that read a store ne
     lacunary doctor   [--store URL] [--config FILE] [--scope T/M/C]
     lacunary validate FILE                 # events (.jsonl) or configuration (.toml)
     lacunary replay   --store URL --scope T/M/C [--as-of N]
-    lacunary report   --store URL --scope T/M/C [--as-of N] [--markdown] [--out PATH]
+    lacunary report   --store URL --scope T/M/C [--as-of N] [--actor A] [--markdown]
+                      [--out PATH]
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from lacunary.application.report import build_report, render_markdown
 from lacunary.domain import Rejected, Scope
 from lacunary.sdk.config import ConfigError, load_config
 from lacunary.stores import SqliteStore
+from lacunary.stores.files import write_private
 from lacunary.stores.sqlite import STORAGE_SCHEMA
 from lacunary.versions import versions
 
@@ -210,6 +212,7 @@ def report(args: argparse.Namespace) -> tuple[dict[str, Any] | None, int]:
             policy=ledger.policy,
             generated_at=ledger.now(),
             as_of=as_of,
+            actor=args.actor,
         )
         built["versions"] = versions()
     finally:
@@ -221,7 +224,7 @@ def report(args: argparse.Namespace) -> tuple[dict[str, Any] | None, int]:
             sys.stdout.write(text)
             return None, status
         return built, status
-    out.write_text(text if text is not None else json.dumps(built, indent=2), "utf-8")
+    write_private(out, text if text is not None else json.dumps(built, indent=2), replace=True)
     return {"written": str(out), "integrity": verification.level}, status
 
 
@@ -297,6 +300,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = command("report", report, "build the coverage report for a scope")
     store_and_scope(sub)
     sub.add_argument("--as-of", type=int, help="historical view through this sequence")
+    sub.add_argument("--actor", help="list only this actor's answers")
     sub.add_argument("--markdown", action="store_true", help="human-readable Markdown")
     sub.add_argument("--out", help="write here instead of standard output")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing --out file")

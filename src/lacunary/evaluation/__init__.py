@@ -2,6 +2,7 @@
 
 from lacunary.evaluation.scoring import (
     CLEAR,
+    RERUN_ON,
     SCORING_REVISION,
     AnswerKey,
     Finding,
@@ -13,6 +14,7 @@ from lacunary.evaluation.scoring import (
     Unjudged,
     diagnose,
     load_answer_key,
+    needs_rerun,
     render_markdown,
     score,
     to_json,
@@ -20,6 +22,7 @@ from lacunary.evaluation.scoring import (
 
 __all__ = [
     "CLEAR",
+    "RERUN_ON",
     "SCORING_REVISION",
     "AnswerKey",
     "Finding",
@@ -31,6 +34,7 @@ __all__ = [
     "Unjudged",
     "diagnose",
     "load_answer_key",
+    "needs_rerun",
     "render_markdown",
     "score",
     "to_json",
