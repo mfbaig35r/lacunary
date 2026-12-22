@@ -30,6 +30,7 @@ from lacunary.domain import (
     Rejected,
     RetrievalRecorded,
     Scope,
+    Span,
     Summary,
 )
 from lacunary.engine import (
@@ -75,13 +76,17 @@ class Session:
         self._review._count(accepted=len(receipt.accepted), deduplicated=len(receipt.deduplicated))
         return receipt
 
-    def record_retrieval(self, refs: Sequence[str]) -> Receipt:
-        return self.record(self.retrieval(refs))
+    def record_retrieval(self, refs: Sequence[str] = (), spans: Sequence[Span] = ()) -> Receipt:
+        return self.record(self.retrieval(refs, spans))
 
     def record_delivery(
-        self, full: Sequence[str], partial: Sequence[str] = (), boundary: str = "model"
+        self,
+        full: Sequence[str] = (),
+        partial: Sequence[str] = (),
+        boundary: str = "model",
+        spans: Sequence[Span] = (),
     ) -> Receipt:
-        return self.record(self.delivery(full, partial, boundary))
+        return self.record(self.delivery(full, partial, boundary, spans))
 
     def record_assessment(
         self, question: str, cites: Sequence[str], disposition: str = "present"
@@ -101,13 +106,21 @@ class Session:
 
     # Fact builders. `record(*facts)` commits several of them atomically.
 
-    def retrieval(self, refs: Sequence[str]) -> RetrievalRecorded:
+    def retrieval(self, refs: Sequence[str] = (), spans: Sequence[Span] = ()) -> RetrievalRecorded:
         return RetrievalRecorded(
-            event_id=self._id("event"), scope=self.scope, snapshot=self._bound(), refs=tuple(refs)
+            event_id=self._id("event"),
+            scope=self.scope,
+            snapshot=self._bound(),
+            refs=tuple(refs),
+            spans=tuple(spans),
         )
 
     def delivery(
-        self, full: Sequence[str], partial: Sequence[str] = (), boundary: str = "model"
+        self,
+        full: Sequence[str] = (),
+        partial: Sequence[str] = (),
+        boundary: str = "model",
+        spans: Sequence[Span] = (),
     ) -> DeliveryRecorded:
         return DeliveryRecorded(
             event_id=self._id("event"),
@@ -116,6 +129,7 @@ class Session:
             boundary=boundary,
             full=tuple(full),
             partial=tuple(partial),
+            spans=tuple(spans),
         )
 
     def assessment(
@@ -222,13 +236,19 @@ class AsyncSession:
     async def record(self, *facts: Fact) -> Receipt:
         return self.sync.record(*facts)
 
-    async def record_retrieval(self, refs: Sequence[str]) -> Receipt:
-        return self.sync.record_retrieval(refs)
+    async def record_retrieval(
+        self, refs: Sequence[str] = (), spans: Sequence[Span] = ()
+    ) -> Receipt:
+        return self.sync.record_retrieval(refs, spans)
 
     async def record_delivery(
-        self, full: Sequence[str], partial: Sequence[str] = (), boundary: str = "model"
+        self,
+        full: Sequence[str] = (),
+        partial: Sequence[str] = (),
+        boundary: str = "model",
+        spans: Sequence[Span] = (),
     ) -> Receipt:
-        return self.sync.record_delivery(full, partial, boundary)
+        return self.sync.record_delivery(full, partial, boundary, spans)
 
     async def record_assessment(
         self, question: str, cites: Sequence[str], disposition: str = "present"

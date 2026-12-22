@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from lacunary.domain.model import Manifest, Scope
+from lacunary.domain.model import Manifest, Scope, Span
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +40,10 @@ class ManifestPublished(Fact):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RetrievalRecorded(Fact):
+    """References a retrieval returned to its caller, as unit refs, verbatim spans or both."""
+
     refs: tuple[str, ...]
+    spans: tuple[Span, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -51,6 +54,9 @@ class DeliveryRecorded(Fact):
     boundary: str
     full: tuple[str, ...]
     partial: tuple[str, ...]
+    spans: tuple[Span, ...] = ()
+    """Verbatim byte ranges the request carried. Spans are merged within this request only; a
+    unit they cover completely counts as full, one they touch as partial (OBS-02)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

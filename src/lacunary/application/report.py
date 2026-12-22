@@ -46,6 +46,11 @@ def build_report(
             f"{len(state.open_calls)} controlled calls have no recorded outcome. Reconcile them "
             "before relying on this report."
         )
+    if summary.unmapped_spans:
+        limitations.append(
+            f"{summary.unmapped_spans} observed byte ranges matched no canonical unit and are "
+            "not counted."
+        )
     if summary.unbound_refs:
         limitations.append(
             f"{summary.unbound_refs} references were observed before any inventory and are "

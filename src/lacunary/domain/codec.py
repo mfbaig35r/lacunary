@@ -33,6 +33,7 @@ from lacunary.domain.model import (
     ParseState,
     Question,
     Scope,
+    Span,
     Unit,
 )
 
@@ -69,13 +70,16 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
         case "manifest.published":
             return ManifestPublished(**header, manifest=decode_manifest(payload))
         case "retrieval.recorded":
-            return RetrievalRecorded(**header, refs=tuple(payload["refs"]))
+            return RetrievalRecorded(
+                **header, refs=tuple(payload["refs"]), spans=_decode_spans(payload)
+            )
         case "delivery.recorded":
             return DeliveryRecorded(
                 **header,
                 boundary=payload["boundary"],
                 full=tuple(payload["full"]),
                 partial=tuple(payload["partial"]),
+                spans=_decode_spans(payload),
             )
         case "assessment.recorded":
             return AssessmentRecorded(
@@ -109,14 +113,14 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
         case ManifestPublished(manifest=m):
             return "manifest.published", encode_manifest(m)
         case RetrievalRecorded():
-            return "retrieval.recorded", {"refs": list(fact.refs)}
+            return "retrieval.recorded", {"refs": list(fact.refs)} | _encode_spans(fact.spans)
         case DeliveryRecorded():
             return "delivery.recorded", {
                 "boundary": fact.boundary,
                 "ack": True,
                 "full": list(fact.full),
                 "partial": list(fact.partial),
-            }
+            } | _encode_spans(fact.spans)
         case AssessmentRecorded():
             return "assessment.recorded", {
                 "assessment_id": fact.assessment_id,
@@ -145,12 +149,10 @@ def encode_manifest(m: Manifest) -> dict[str, Any]:
     the projection/1 fixture shape encodes to exactly that shape."""
     payload: dict[str, Any] = {
         "documents": [
-            _drop_empty(
-                {"id": d.id, "rev": d.rev, "state": str(d.state), "unmapped": list(d.unmapped)}
-            )
+            _drop_empty({**asdict(d), "state": str(d.state), "unmapped": list(d.unmapped)})
             for d in m.documents
         ],
-        "units": [{"ref": u.ref, "doc": u.doc, "rev": u.rev, "weight": u.weight} for u in m.units],
+        "units": [_drop_empty(asdict(u)) for u in m.units],
         "questions": [_encode_question(q) for q in m.questions],
     }
     if m.completeness is not Completeness.COMPLETE:
@@ -170,10 +172,12 @@ def decode_manifest(payload: Mapping[str, Any]) -> Manifest:
     enumeration must say so."""
     return Manifest(
         documents=tuple(
-            Document(d["id"], d["rev"], ParseState(d["state"]), tuple(d.get("unmapped", ())))
+            Document(
+                **{**d, "state": ParseState(d["state"]), "unmapped": tuple(d.get("unmapped", ()))}
+            )
             for d in payload["documents"]
         ),
-        units=tuple(Unit(u["ref"], u["doc"], u["rev"], u["weight"]) for u in payload["units"]),
+        units=tuple(Unit(**u) for u in payload["units"]),
         questions=tuple(
             Question(
                 key=q["id"],
@@ -209,6 +213,14 @@ def _encode_question(q: Question) -> dict[str, Any]:
     if q.applicability_reason is not None:
         row["applicability_reason"] = q.applicability_reason
     return row
+
+
+def _encode_spans(spans: tuple[Span, ...]) -> dict[str, Any]:
+    return {"spans": [asdict(s) for s in spans]} if spans else {}
+
+
+def _decode_spans(payload: Mapping[str, Any]) -> tuple[Span, ...]:
+    return tuple(Span(**s) for s in payload.get("spans", ()))
 
 
 def _drop_empty(row: dict[str, Any]) -> dict[str, Any]:

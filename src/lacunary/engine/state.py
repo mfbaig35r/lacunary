@@ -36,9 +36,10 @@ class ReviewState:
     documents: dict[str, Document] = field(default_factory=dict)
     units: dict[str, Unit] = field(default_factory=dict)
     questions: dict[str, Question] = field(default_factory=dict)
+    spanned_units: dict[str, tuple[Unit, ...]] = field(default_factory=dict)  # by document
 
-    # Every unit alias ever published, bound to its (document, revision) for good.
-    unit_identity: dict[str, tuple[str, str]] = field(default_factory=dict)
+    # Every unit alias ever published, bound for good to what it names.
+    unit_identity: dict[str, tuple[str, str, int | None, int | None]] = field(default_factory=dict)
 
     # Exposure is historical and keyed by immutable alias; ratios intersect it with current units.
     retrieved: set[str] = field(default_factory=set)
@@ -53,6 +54,7 @@ class ReviewState:
     # Accepted facts by kind, and refs observed before any snapshot bound them. Never coverage.
     activity: dict[str, int] = field(default_factory=dict)
     unbound_refs: set[str] = field(default_factory=set)
+    unmapped_spans: int = 0  # observed byte ranges that touched no unit
 
     # Controlled-mode intents: every call ever started, and those still without an end marker.
     started_calls: set[str] = field(default_factory=set)
@@ -68,6 +70,7 @@ class ReviewState:
             documents=dict(self.documents),
             units=dict(self.units),
             questions=dict(self.questions),
+            spanned_units=dict(self.spanned_units),
             unit_identity=dict(self.unit_identity),
             retrieved=set(self.retrieved),
             delivered=set(self.delivered),
@@ -78,6 +81,7 @@ class ReviewState:
             reopened=dict(self.reopened),
             activity=dict(self.activity),
             unbound_refs=set(self.unbound_refs),
+            unmapped_spans=self.unmapped_spans,
             started_calls=set(self.started_calls),
             open_calls=dict(self.open_calls),
         )

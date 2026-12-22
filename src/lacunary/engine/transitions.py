@@ -23,7 +23,16 @@ from lacunary.domain import (
     ReopenCode,
     RetrievalRecorded,
 )
-from lacunary.domain.model import UNBOUND, Applicability, Document, Exclusion, Expected, Manifest
+from lacunary.domain.model import (
+    UNBOUND,
+    Applicability,
+    Document,
+    Exclusion,
+    Expected,
+    Manifest,
+    Span,
+    Unit,
+)
 from lacunary.engine.state import ReviewState
 
 MODEL_BOUNDARY = "model"
@@ -131,7 +140,7 @@ def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
     excluded = _index(manifest.exclusions, lambda x: x.document, ErrorCode.DUPLICATE_DOCUMENT, fact)
 
     for unit in manifest.units:
-        identity = (unit.doc, unit.rev)
+        identity = unit.identity
         bound = state.unit_identity.setdefault(unit.ref, identity)
         _require(bound == identity, ErrorCode.REUSED_UNIT, fact, f"{unit.ref} names {bound}")
         doc = documents.get(unit.doc)
@@ -151,6 +160,7 @@ def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
             question.key,
         )
     _check_accounting(manifest, documents, expected, excluded, fact)
+    _check_offsets(manifest, documents, fact)
     questions = {key: q for key, q in questions.items() if q.eligible}
 
     reopened: list[Reopen] = []
@@ -168,7 +178,31 @@ def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
     state.snapshot = fact.snapshot
     state.manifest = manifest
     state.documents, state.units, state.questions = documents, units, questions
+    state.spanned_units = {}
+    for unit in manifest.units:
+        if unit.spanned:
+            state.spanned_units[unit.doc] = (*state.spanned_units.get(unit.doc, ()), unit)
     return reopened
+
+
+def _check_offsets(manifest: Manifest, documents: dict[str, Document], fact: Fact) -> None:
+    """Offsets are half-open UTF-8 byte ranges inside a document of known length (MOD-02)."""
+    for unit in manifest.units:
+        _require(
+            (unit.start is None) == (unit.end is None),
+            ErrorCode.INVALID_MANIFEST,
+            fact,
+            f"{unit.ref} needs both offsets or neither",
+        )
+        if unit.start is None or unit.end is None:
+            continue
+        length = documents[unit.doc].length
+        _require(
+            length is not None and 0 <= unit.start < unit.end <= length,
+            ErrorCode.INVALID_MANIFEST,
+            fact,
+            f"{unit.ref} spans [{unit.start}, {unit.end}) outside {unit.doc} of length {length}",
+        )
 
 
 def _check_accounting(
@@ -241,7 +275,9 @@ def _retrieve(state: ReviewState, fact: RetrievalRecorded) -> None:
         state.unbound_refs.update(fact.refs)
         return
     _require(set(fact.refs) <= state.units.keys(), ErrorCode.UNKNOWN_UNIT, fact, "retrieved ref")
-    state.retrieved.update(fact.refs)
+    full, touched, unmapped = _cover(state, fact, fact.spans)
+    state.retrieved.update(fact.refs, full, touched)
+    state.unmapped_spans += unmapped
 
 
 def _deliver(state: ReviewState, fact: DeliveryRecorded) -> None:
@@ -252,6 +288,16 @@ def _deliver(state: ReviewState, fact: DeliveryRecorded) -> None:
         state.unbound_refs.update(full | partial)
         return
     _require((full | partial) <= state.units.keys(), ErrorCode.UNKNOWN_UNIT, fact, "delivered ref")
+    covered, touched, unmapped = _cover(state, fact, fact.spans)
+    _require(
+        not covered & partial,
+        ErrorCode.AMBIGUOUS_SPANS,
+        fact,
+        "spans cover a unit the host reported as partial",
+    )
+    full |= covered
+    partial = (partial | touched) - full
+    state.unmapped_spans += unmapped
     state.delivered.update(full)
     state.partially_delivered.update(partial)
     state.deliveries[fact.event_id] = frozenset(full)
@@ -286,6 +332,66 @@ def _assess(state: ReviewState, fact: AssessmentRecorded) -> None:
     )
     state.current[question.key] = fact.assessment_id
     state.reopened.pop(question.key, None)
+
+
+def _cover(
+    state: ReviewState, fact: Fact, spans: tuple[Span, ...]
+) -> tuple[set[str], set[str], int]:
+    """Map one request's spans to units. Overlapping spans merge within this request only; a unit
+    is full when the merged spans cover every byte of it and touched when they cover some. Also
+    returns how many merged ranges touched no unit."""
+    by_doc: dict[str, list[tuple[int, int]]] = {}
+    for span in spans:
+        doc = state.documents.get(span.document)
+        _require(doc is not None, ErrorCode.UNKNOWN_DOCUMENT, fact, span.document)
+        assert doc is not None
+        _require(
+            doc.rev == span.rev,
+            ErrorCode.BAD_REVISION,
+            fact,
+            f"span targets {span.document}@{span.rev}; the snapshot has {doc.rev}",
+        )
+        _require(
+            doc.length is not None and 0 <= span.start < span.end <= doc.length,
+            ErrorCode.INVALID_SPAN,
+            fact,
+            f"[{span.start}, {span.end}) is outside {span.document} of length {doc.length}",
+        )
+        by_doc.setdefault(span.document, []).append((span.start, span.end))
+    full: set[str] = set()
+    touched: set[str] = set()
+    unmapped = 0
+    for doc_id, ranges in by_doc.items():
+        merged = _merge(ranges)
+        units = state.spanned_units.get(doc_id, ())
+        unmapped += sum(1 for lo, hi in merged if not any(_overlap(lo, hi, u) for u in units))
+        for unit in units:
+            covered = sum(_overlap(lo, hi, unit) for lo, hi in merged)
+            if covered == _size(unit):
+                full.add(unit.ref)
+            elif covered:
+                touched.add(unit.ref)
+    return full, touched, unmapped
+
+
+def _merge(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    merged: list[tuple[int, int]] = []
+    for lo, hi in sorted(ranges):
+        if merged and lo <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        else:
+            merged.append((lo, hi))
+    return merged
+
+
+def _overlap(lo: int, hi: int, unit: Unit) -> int:
+    assert unit.start is not None and unit.end is not None
+    return max(0, min(hi, unit.end) - max(lo, unit.start))
+
+
+def _size(unit: Unit) -> int:
+    assert unit.start is not None and unit.end is not None
+    return unit.end - unit.start
 
 
 _KINDS: dict[type[Fact], str] = {

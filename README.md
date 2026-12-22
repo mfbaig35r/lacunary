@@ -14,6 +14,9 @@ Gate A (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
 - [x] 04 Direct API, decorators, local report
 - [x] 05 Amendment case and baseline evaluation from a clean wheel, offline
 - [x] Document accounting: inventory completeness, partial parses, exclusions, expected-but-missing documents, applicability
+- [x] Spans and versions: byte offsets, per-request span coverage, local export provider with chunk mapping
+- [ ] Dependencies: typed evidence edges, reverse indexes, conservative family invalidation
+- [ ] Remaining fact catalog, production event schema, engine policy input and checkpoints
 
 ## Use
 
@@ -58,6 +61,7 @@ In the default `observe` mode a capture problem never changes host behavior: it 
 | `src/lacunary/stores` | SQLite event store: ordered facts, digest chain, receipts, projection. |
 | `src/lacunary/application` | `Ledger`: idempotent commands, positions, atomic commit, as-of reads, verification. |
 | `src/lacunary/sdk` | `configure`, the `retrieve` / `submit` / `analyze` decorators, sync and async sessions. |
+| `src/lacunary/providers` | `LocalExport`: an immutable host export as manifest, chunk map and exact-version fetch. |
 | `src/lacunary/adapters` | Format translation, starting with the fixture interchange format. |
 | `contracts/`, `fixtures/` | The portable contract and worked case. Not used by the runtime. |
 | `checks/verify.py` | The handoff's independent reference checker, kept unmodified as a test oracle. |

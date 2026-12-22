@@ -19,6 +19,7 @@ from lacunary.domain.model import (
     APPLICABILITY_BLOCKER,
     UNBOUND,
     Applicability,
+    ChunkMapping,
     Completeness,
     Document,
     Exclusion,
@@ -27,6 +28,7 @@ from lacunary.domain.model import (
     ParseState,
     Question,
     Scope,
+    Span,
     Unit,
 )
 from lacunary.domain.review import (
@@ -52,6 +54,7 @@ __all__ = [
     "CallEnded",
     "CallStarted",
     "CallStatus",
+    "ChunkMapping",
     "Citation",
     "Completeness",
     "Coverage",
@@ -79,6 +82,7 @@ __all__ = [
     "ReopenCode",
     "RetrievalRecorded",
     "Scope",
+    "Span",
     "Status",
     "Summary",
     "Unit",

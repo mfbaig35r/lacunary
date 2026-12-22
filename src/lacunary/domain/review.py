@@ -117,6 +117,7 @@ class Summary:
     unbound_refs: int
     open_calls: tuple[str, ...]
     inventory: Inventory | None
+    unmapped_spans: int
 
 
 @dataclass(frozen=True, slots=True)

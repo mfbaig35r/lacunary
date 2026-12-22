@@ -25,9 +25,17 @@ from typing import Any, ParamSpec, TypeVar
 
 from lacunary.application import Ledger
 from lacunary.application.ledger import utc_now
-from lacunary.domain import CallStatus, Fact, Rejected, Scope
+from lacunary.domain import CallStatus, Fact, Rejected, Scope, Span
 from lacunary.sdk.session import Session, SessionContext
-from lacunary.sdk.types import Assessment, Call, CaptureError, Handoff, Health, Mode
+from lacunary.sdk.types import (
+    Assessment,
+    Call,
+    CaptureError,
+    ChunkMap,
+    Handoff,
+    Health,
+    Mode,
+)
 from lacunary.stores import SqliteStore
 
 P = ParamSpec("P")
@@ -86,20 +94,38 @@ class Review:
         return self._current.get()
 
     def retrieve(
-        self, *, refs: Callable[[Any], Sequence[str]]
+        self,
+        *,
+        refs: Callable[[Any], Sequence[str]] | None = None,
+        spans: Callable[[Any], Sequence[Span]] | None = None,
+        chunks: Callable[[Any], Sequence[str]] | None = None,
+        chunk_map: ChunkMap | None = None,
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
-        """Record the unit references a retrieval returned to its caller."""
+        """Record what a retrieval returned to its caller. Give exactly one selector: unit
+        `refs`, verbatim `spans`, or host `chunks` resolved through `chunk_map`."""
+        if sum(s is not None for s in (refs, spans, chunks)) != 1:
+            raise ValueError("retrieve needs exactly one of refs, spans or chunks")
+        if chunks is not None and chunk_map is None:
+            raise ValueError("retrieve(chunks=...) needs a chunk_map to resolve them")
 
         def observe(session: Session, call: Call) -> list[Fact]:
-            return [session.retrieval(list(refs(call.response)))]
+            found = list(refs(call.response)) if refs else []
+            located = list(spans(call.response)) if spans else []
+            if chunks is not None:
+                located += self._resolve(chunk_map, chunks(call.response))
+            return [session.retrieval(found, located)]
 
         return self._decorator("retrieve", observe)
 
     def submit(
-        self, *, receipt: Callable[[Call], Handoff | None], boundary: str = "model"
+        self,
+        *,
+        receipt: Callable[[Call], Handoff | None],
+        boundary: str = "model",
+        chunk_map: ChunkMap | None = None,
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
         """Record what an acknowledged request delivered. The receipt extractor sees the final
-        request and response and returns the confirmed units, or None when it cannot tell."""
+        request and response and returns what was confirmed sent, or None when it cannot tell."""
 
         def observe(session: Session, call: Call) -> list[Fact]:
             handoff = receipt(call)
@@ -107,7 +133,12 @@ class Review:
                 self._count(unknown_receipts=1)
                 self._signal("unknown_receipt", f"no confirmed spans for call {call.call_id}")
                 return []
-            return [session.delivery(handoff.full, handoff.partial, boundary)]
+            located = list(handoff.spans)
+            if handoff.chunks:
+                if chunk_map is None:
+                    raise ValueError("a Handoff with chunks needs submit(chunk_map=...)")
+                located += self._resolve(chunk_map, handoff.chunks)
+            return [session.delivery(handoff.full, handoff.partial, boundary, located)]
 
         return self._decorator("submit", observe)
 
@@ -126,6 +157,15 @@ class Review:
 
     def close(self) -> None:
         self.ledger.close()
+
+    def _resolve(self, chunk_map: ChunkMap | None, chunk_ids: Sequence[str]) -> list[Span]:
+        """Resolve chunks to spans. Unresolved chunks are signaled, never guessed."""
+        assert chunk_map is not None
+        mapping = chunk_map.map_chunks(list(chunk_ids))
+        for chunk_id, reason in mapping.problems:
+            self._count(unresolved_chunks=1)
+            self._signal("UNRESOLVED_CHUNK", f"{chunk_id}: {reason}")
+        return list(mapping.spans)
 
     def _decorator(
         self, operation: str, observe: Observer

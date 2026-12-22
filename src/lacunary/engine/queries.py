@@ -42,6 +42,7 @@ def summarize(state: ReviewState) -> Summary:
         unbound_refs=len(state.unbound_refs),
         open_calls=tuple(state.open_calls),
         inventory=inventory(state),
+        unmapped_spans=state.unmapped_spans,
     )
 
 

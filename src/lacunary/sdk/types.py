@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
+
+from lacunary.domain import ChunkMapping, Span
 
 
 class Mode(StrEnum):
@@ -25,11 +27,24 @@ class Call:
 
 @dataclass(frozen=True, slots=True)
 class Handoff:
-    """Units the host confirms reached the boundary. `full` units arrived complete in this one
-    request; `partial` units were truncated or summarized."""
+    """What the host confirms reached the boundary in one request, in any mix of forms:
 
-    full: Sequence[str]
+    - `full` and `partial` unit refs, when the host has already checked coverage itself;
+    - `spans`, verbatim byte ranges, from which Lacunary works out full and partial units;
+    - `chunks`, host chunk IDs sent verbatim and complete, resolved through the decorator's
+      `chunk_map`. Send a truncated chunk as a shorter span instead.
+    """
+
+    full: Sequence[str] = ()
     partial: Sequence[str] = ()
+    spans: Sequence[Span] = ()
+    chunks: Sequence[str] = ()
+
+
+class ChunkMap(Protocol):
+    """Resolves host chunk IDs to verbatim spans, such as `lacunary.providers.LocalExport`."""
+
+    def map_chunks(self, chunk_ids: Sequence[str]) -> ChunkMapping: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +67,7 @@ class Health:
     failed: int = 0
     no_session: int = 0
     unknown_receipts: int = 0
+    unresolved_chunks: int = 0
     last_problem: str | None = None
     problems: tuple[str, ...] = field(default=(), repr=False)
 

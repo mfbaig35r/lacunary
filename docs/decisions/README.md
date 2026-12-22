@@ -15,3 +15,4 @@ Outcomes that change architecture, data handling, scoring or cost (DECIS-01). Pr
 | [0009. Evaluation matches on code and a superset of necessary sources](0009-evaluation-matching.md) | Provisional, awaiting owner review |
 | [0010. A serialized manifest without completeness is complete](0010-manifest-completeness-default.md) | Provisional, awaiting owner review |
 | [0011. Engine extensions beyond the reference checker](0011-engine-boundaries.md) | Accepted |
+| [0012. Full delivery from byte spans, merged within one request](0012-span-coverage.md) | Accepted |

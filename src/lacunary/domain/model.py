@@ -50,11 +50,18 @@ class Applicability(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Document:
+    """One immutable document revision. When its canonical text is known, `length` is its size in
+    UTF-8 bytes and `digest` the SHA-256 of those bytes; the text itself never enters the ledger."""
+
     id: str
     rev: str
     state: ParseState
     unmapped: tuple[str, ...] = ()
     """Locators of regions a partial parse could not map to units, such as "pages 4-6"."""
+    length: int | None = None
+    digest: str | None = None
+    text_rev: str | None = None
+    segmentation_rev: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,12 +88,50 @@ class Expected:
 
 @dataclass(frozen=True, slots=True)
 class Unit:
-    """A canonical reviewable region, bound to one document revision."""
+    """A canonical reviewable region, bound to one document revision.
+
+    With offsets, the unit is the half-open byte range `[start, end)` of the document's canonical
+    UTF-8 text, and delivered spans establish full coverage. Without them, the host's own unit
+    acknowledgments are trusted, as in the projection/1 fixtures. A locator is for display only and
+    never establishes coverage (MOD-02).
+    """
 
     ref: str
     doc: str
     rev: str
     weight: int
+    start: int | None = None
+    end: int | None = None
+    locator: str | None = None
+
+    @property
+    def spanned(self) -> bool:
+        return self.start is not None and self.end is not None
+
+    @property
+    def identity(self) -> tuple[str, str, int | None, int | None]:
+        """Everything an alias stands for. Reusing an alias for anything else is an error."""
+        return (self.doc, self.rev, self.start, self.end)
+
+
+@dataclass(frozen=True, slots=True)
+class ChunkMapping:
+    """Host chunks resolved to verbatim spans, with a reason for every chunk that could not be
+    resolved exactly (EXT-01). Nothing unresolved is guessed at."""
+
+    spans: tuple[Span, ...]
+    problems: tuple[tuple[str, str], ...] = ()  # (chunk id, reason)
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class Span:
+    """A verbatim byte range `[start, end)` of one document revision's canonical text. Summaries,
+    paraphrases and synthetic text are never spans."""
+
+    document: str
+    rev: str
+    start: int
+    end: int
 
 
 @dataclass(frozen=True, slots=True)

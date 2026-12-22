@@ -16,6 +16,7 @@ from lacunary.domain import (
     Question,
     Rejected,
     Scope,
+    Span,
     Unit,
 )
 from lacunary.domain.codec import decode_manifest
@@ -53,6 +54,7 @@ __all__ = [
     "Review",
     "Scope",
     "Session",
+    "Span",
     "Unit",
     "configure",
     "decode_manifest",
