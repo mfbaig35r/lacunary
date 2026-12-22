@@ -1,6 +1,6 @@
 # 0018. Absence certificates, conflicts and the impact bound
 
-- Status: Provisional, awaiting owner review
+- Status: Accepted; its impact-bound paragraph is superseded by 0026
 - Effective: 0.0.1 (691596c)
 - Requirements: EVD-03, EVD-04, DEP-03, OBS-04, ARC-03, INV-05, DB-02
 
@@ -10,7 +10,7 @@ An `absent` answer carries a certificate (expected item, rule revision, examined
 
 A second answer to an answered question that agrees (same disposition, conclusion and finding) replaces it quietly and its dependents move over. One that names the current answer in `supersedes` replaces it and reopens its dependents. One that disagrees without naming it puts the question in `conflict`: the earlier answer stops counting, its dependents reopen, later answers join the conflict, and only an adjudication with a rationale chooses a current answer. Waivers stay a separate decision (gate C).
 
-If reopening by traversal would exceed `policy.max_impact`, every remaining current answer reopens with `IMPACT_BOUND` instead of trusting a partial impact set. A delivery the client only claims (`verified: false`) is kept as a claim and never credited. Cache hits record their cache version; an answer-cache hit records no delivery. A manifest with a failed source check is refused, so the previous snapshot stays active. Snapshots may be published as deltas on the active one; unchanged members are shared, not restated.
+(Superseded by 0026, which holds answers for review instead.) If reopening by traversal would exceed `policy.max_impact`, every remaining current answer reopens with `IMPACT_BOUND` instead of trusting a partial impact set. A delivery the client only claims (`verified: false`) is kept as a claim and never credited. Cache hits record their cache version; an answer-cache hit records no delivery. A manifest with a failed source check is refused, so the previous snapshot stays active. Snapshots may be published as deltas on the active one; unchanged members are shared, not restated.
 
 ## Consequences
 
@@ -18,4 +18,4 @@ Equivalence uses the opaque conclusion reference, so hosts that never set one ge
 
 ## Tests
 
-`tests/test_semantics.py::test_t07_absence_needs_the_complete_examined_universe`, `tests/test_semantics.py::test_a_disagreeing_answer_is_a_conflict_until_adjudicated`, `tests/test_semantics.py::test_impact_beyond_the_policy_bound_reopens_everything`, `tests/test_semantics.py::test_worked_case_amendment_as_a_delta_reaches_the_same_state`
+`tests/test_semantics.py::test_t07_absence_needs_the_complete_examined_universe`, `tests/test_semantics.py::test_a_disagreeing_answer_is_a_conflict_until_adjudicated`, `tests/test_semantics.py::test_worked_case_amendment_as_a_delta_reaches_the_same_state`

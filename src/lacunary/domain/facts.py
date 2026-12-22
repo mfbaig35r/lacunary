@@ -248,6 +248,18 @@ class RunEnded(Fact):
     pending: int = 0  # controlled calls the run left without an outcome
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ImpactReviewed(Fact):
+    """A reviewer's decision on answers held because a change's reach exceeded the impact bound.
+    Every question held for `cause` is either kept (its answer counts again) or reopened."""
+
+    cause: str
+    keep: tuple[str, ...]  # questions whose held answers stand
+    reopen: tuple[str, ...]  # questions to reopen
+    rationale: str
+    actor: str | None = None  # from the trusted session
+
+
 class SupersessionOutcome(StrEnum):
     SUPERSEDED = "superseded"  # the new answer named the old one in `supersedes`
     REPLACED = "replaced"  # an equivalent answer took its place; dependents carried over

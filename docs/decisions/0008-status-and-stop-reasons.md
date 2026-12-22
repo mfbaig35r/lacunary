@@ -1,6 +1,6 @@
 # 0008. Status meanings and stop reasons
 
-- Status: Provisional, awaiting owner review
+- Status: Accepted
 - Effective: 0.0.1 (1f33b0e)
 - Requirements: GAP-01, GAP-03, PUR-04
 

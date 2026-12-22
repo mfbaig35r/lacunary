@@ -1,6 +1,6 @@
 # 0013. Three ways an answer reopens, each with a reason path
 
-- Status: Provisional, awaiting owner review
+- Status: Accepted
 - Effective: 0.0.1 (71e50c4)
 - Requirements: DEP-01, DEP-02, MOD-03, INV-01
 

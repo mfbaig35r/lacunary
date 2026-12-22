@@ -190,6 +190,7 @@ def build_report(
             "open_degradations": len(state.degraded),
             "unresolved_calls": len(state.open_calls),
             "unconfirmed_deliveries": len(state.claimed),
+            "held_for_impact_review": len(state.held),
             "incomplete_runs": len(other_runs),
         },
         "cost": {
@@ -381,6 +382,11 @@ def _labels(state: ReviewState, stock: Inventory | None, as_of: int | None) -> l
         labels.append("provisional: controlled calls without outcome")
     if state.conflicts:
         labels.append("provisional: conflicting answers await adjudication")
+    if state.held:
+        labels.append(
+            f"provisional: {_plural(len(state.held), 'answer is', 'answers are')} held for "
+            "impact review"
+        )
     return labels
 
 

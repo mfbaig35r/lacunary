@@ -1,6 +1,6 @@
 # 0014. Degradation markers in observe mode; identity only from the session
 
-- Status: Provisional, awaiting owner review
+- Status: Accepted
 - Effective: 0.0.1 (29713b3)
 - Requirements: DEC-02, EVD-01, EVD-02, CAT-01, MCP-03
 

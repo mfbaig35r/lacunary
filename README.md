@@ -8,7 +8,7 @@ It does not issue legal opinions, certify correctness or sign anything off.
 
 See [`docs/STATUS.md`](docs/STATUS.md) for the requirement-by-requirement audit and what needs the owner.
 
-Gate A (the executable local slice) and gate B (the embeddable SDK) are implemented; see the status page for the four gate B requirements that are partial and why. No license has been chosen yet.
+Gate A (the executable local slice) and gate B (the embeddable SDK) are implemented; see the status page for the four gate B requirements that are partial and why.
 
 ## Use
 
@@ -104,3 +104,7 @@ scripts/gate.sh          # the full local gate on a clean worktree of HEAD
 The gate runs lint, formatting, strict typing, the import-layer contract, the tests on Python 3.11 and 3.15, the handoff's reference checker, an offline install of the built wheel running the example (`scripts/clean_install.sh`), and the release mutation checks (`scripts/mutation_checks.py`): the suite must fail if a duplicate earns extra credit, a stale result stays current or an unreadable document drops out of scope. Last, it saves a tiny-profile benchmark beside its logs.
 
 See `docs/building.md` for wheels, compatibility and upgrades, `CHANGELOG.md` for what changed, and `SECURITY.md` to report a vulnerability.
+
+## License
+
+Apache License 2.0. See [`LICENSE`](LICENSE).

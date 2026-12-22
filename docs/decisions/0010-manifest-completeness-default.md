@@ -1,6 +1,6 @@
 # 0010. A serialized manifest without completeness is complete
 
-- Status: Provisional, awaiting owner review
+- Status: Accepted
 - Effective: 0.0.1 (b133a8e)
 - Requirements: INV-02, CAT-02
 

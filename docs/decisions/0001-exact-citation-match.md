@@ -1,6 +1,6 @@
 # 0001. A qualifying answer cites exactly its required units
 
-- Status: Provisional, awaiting owner review
+- Status: Provisional, pending evidence from a real host
 - Effective: 0.0.1 (b76a3be)
 - Requirements: EVD-01, FIX-01, CAT-02
 

@@ -29,7 +29,7 @@ from lacunary.domain import (
 from lacunary.domain.codec import encode_fact
 from lacunary.engine import Policy, rank, restore, snapshot, summarize
 from tests.support import EVENTS, EXPECTED
-from tests.test_sdk import S1, SCOPE, counter_ids
+from tests.test_sdk import S1, S2, SCOPE, counter_ids
 
 SCAN = "DPA"  # a data processing agreement family: two documents plus an expected schedule
 
@@ -192,25 +192,119 @@ def test_explicit_supersession_must_name_the_current_answer(review: ly.Review) -
     assert "K1" not in state.conflicts and "K2" in state.reopened
 
 
-def test_impact_beyond_the_policy_bound_reopens_everything() -> None:
+def _bounded() -> ly.Review:
     from lacunary.application import Ledger
     from lacunary.sdk import Mode, Review
     from lacunary.stores import SqliteStore
 
-    review = Review(
+    return Review(
         Ledger(SqliteStore(":memory:"), policy=Policy(max_impact=1)),
         Mode.OBSERVE,
         None,
         counter_ids(),
     )
+
+
+def test_impact_beyond_the_bound_blocks_and_requests_review() -> None:
+    review = _bounded()
     run = _answered(review)
     run.record_delivery(["U1"])
     k1 = review.ledger.state(SCOPE).current["K1"]
+    changed = run.record(
+        run.answer(ly.Assessment("K1", ["U1"], conclusion="changed", supersedes=k1))
+    )
+    state = review.ledger.state(SCOPE)
+    assert not state.current  # the full impact set is unknown, so nothing counts
+    assert state.reopened["K2"].codes == (ReopenCode.UPSTREAM_CHANGED,)  # within the bound
+    [cause] = changed.accepted
+    assert {k: h.cause for k, h in state.held.items()} == {"K1": cause}  # beyond it: held
+    gap = run.explain("K1")
+    assert gap.status is Status.BLOCKED and gap.blockers == (f"impact-review:{cause}",)
+    action = run.next_action()
+    assert action.gap is not None and action.gap.question == "K2"  # reopened work goes on
+    [blocked] = [g for g in action.blocked if g.question == "K1"]  # K3 waits on D3 as before
+    assert blocked.operation is Operation.REVIEW_IMPACT
+    assert "held because the reach of" in blocked.reason
+    assert "held for impact review" in run.report()["labels"][-1]
+    with pytest.raises(Rejected) as refused:  # no new decision until the review
+        run.record(run.answer(ly.Assessment("K1", ["U1"], conclusion="again")))
+    assert refused.value.code is ErrorCode.BLOCKED
+    review.close()
+
+
+def test_a_review_must_place_every_held_answer_once() -> None:
+    review = _bounded()
+    run = _answered(review)
+    k1 = review.ledger.state(SCOPE).current["K1"]
+    [cause] = run.record(
+        run.answer(ly.Assessment("K1", ["U1"], conclusion="changed", supersedes=k1))
+    ).accepted
+    for keep, reopen, code in [
+        ((), (), ErrorCode.INCOMPLETE_REVIEW),
+        (("K1",), ("K1",), ErrorCode.INCOMPLETE_REVIEW),
+        (("K1", "K2"), (), ErrorCode.INCOMPLETE_REVIEW),
+    ]:
+        with pytest.raises(Rejected) as refused:
+            run.review_impact(cause, keep, reopen, "checked")
+        assert refused.value.code is code
+    with pytest.raises(Rejected) as refused:
+        run.review_impact("E-unknown", ("K1",), (), "checked")
+    assert refused.value.code is ErrorCode.NO_IMPACT_HOLD
+    review.close()
+
+
+def test_a_review_keeps_or_reopens_each_held_answer() -> None:
+    review = _bounded()
+    run = _answered(review)
+    k1 = review.ledger.state(SCOPE).current["K1"]
+    [cause] = run.record(
+        run.answer(ly.Assessment("K1", ["U1"], conclusion="changed", supersedes=k1))
+    ).accepted
+    held = review.ledger.state(SCOPE).held["K1"].assessment
+    kept = run.review_impact(cause, ("K1",), (), "K1 is the answer that changed; it stands")
+    state = review.ledger.state(SCOPE)
+    assert state.current == {"K1": held} and not state.held and kept.derived == ()
+    assert run.explain("K1").status is Status.CURRENT
+    # Another change past the bound (K2 now relies on the kept answer), then a review that
+    # reopens.
+    run.record(run.answer(ly.Assessment("K2", ["U2", "U3a"], upstream=[held])))
+    run.record_delivery(["U1"])
+    [again] = run.record(
+        run.answer(ly.Assessment("K1", ["U1"], conclusion="third", supersedes=held))
+    ).accepted
+    receipt = run.review_impact(again, (), ("K1",), "cannot vouch for it")
+    reopened = review.ledger.state(SCOPE).reopened["K1"]
+    assert reopened.codes == (ReopenCode.IMPACT_BOUND,)
+    assert len(receipt.derived) == 1  # a dependency.changed for the reopened answer
+    assert review.ledger.verify(SCOPE).level == "local"
+    review.close()
+
+
+def test_a_later_change_to_a_held_question_reopens_it() -> None:
+    from lacunary.application import Ledger
+    from lacunary.sdk import Mode, Review
+    from lacunary.stores import SqliteStore
+
+    review = Review(
+        Ledger(SqliteStore(":memory:"), policy=Policy(max_impact=0)),
+        Mode.OBSERVE,
+        None,
+        counter_ids(),
+    )
+    run = review.session(SCOPE, actor="reviewer").__enter__()
+    run.publish(S1, "S1")
+    run.record_delivery(["U1", "U2", "U3a"])
+    run.record_assessment("K1", ["U1"])
+    run.record_assessment("K2", ["U2", "U3a"])  # independent of K1
+    k1 = review.ledger.state(SCOPE).current["K1"]
     run.record(run.answer(ly.Assessment("K1", ["U1"], conclusion="changed", supersedes=k1)))
     state = review.ledger.state(SCOPE)
-    assert not state.current  # the bound was reached, so nothing stays current
-    assert state.reopened["K2"].codes == (ReopenCode.UPSTREAM_CHANGED,)  # before the bound
-    assert state.reopened["K1"].codes == (ReopenCode.IMPACT_BOUND,)  # everything else after it
+    assert state.held.keys() == {"K1", "K2"}  # a bound of zero: every answer is held
+    assert restore(snapshot(state)).held == state.held  # holds survive a checkpoint
+    run.publish(S2, "S2")  # the amendment changes K2's required units
+    state = review.ledger.state(SCOPE)
+    assert state.held.keys() == {"K1"}
+    assert state.reopened["K2"].codes == (ReopenCode.DEPENDENCY_CHANGED,)
     review.close()
 
 

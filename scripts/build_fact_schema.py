@@ -177,6 +177,9 @@ PAYLOADS = {
         }
     ),
     "run.ended": obj({"run_id": ID, "status": {"enum": ["complete", "error"]}}, {"pending": INT}),
+    "impact.reviewed": obj(
+        {"cause": ID, "keep": arr(ID), "reopen": arr(ID), "rationale": TEXT}, {"actor": TEXT}
+    ),
     "assessment.superseded": obj(
         {
             "cause": ID,

@@ -1,6 +1,6 @@
 # 0002. Evidence may come from an earlier delivery
 
-- Status: Provisional, awaiting owner review
+- Status: Accepted
 - Effective: 0.0.1 (a4d1f7d)
 - Requirements: EVD-01, SDK-02, FIX-01
 

@@ -1,6 +1,6 @@
 # 0017. RFC 8785 digests, versioned event families and one runtime dependency
 
-- Status: Provisional, awaiting owner review
+- Status: Accepted
 - Effective: 0.0.1 (8a9315a)
 - Requirements: RPL-02, RPL-03, EVT-04, BLD-03, CFG-01, CFG-03, REL-02
 

@@ -1,6 +1,6 @@
 # 0009. Evaluation matches on code and a superset of necessary sources
 
-- Status: Provisional, awaiting owner review
+- Status: Accepted
 - Effective: 0.0.1 (46e0448)
 - Requirements: VAL-01, VAL-02, VAL-03
 

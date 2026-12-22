@@ -26,6 +26,7 @@ from lacunary.domain.facts import (
     DependencyChanged,
     Disposition,
     Fact,
+    ImpactReviewed,
     InventoryRefreshFailed,
     ManifestDelta,
     ManifestPublished,
@@ -167,6 +168,15 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
                 config_digest=payload["config_digest"],
                 versions_digest=payload["versions_digest"],
             )
+        case "impact.reviewed":
+            return ImpactReviewed(
+                **header,
+                cause=payload["cause"],
+                keep=tuple(payload["keep"]),
+                reopen=tuple(payload["reopen"]),
+                rationale=payload["rationale"],
+                actor=payload.get("actor"),
+            )
         case "assessment.superseded":
             return AssessmentSuperseded(
                 **header,
@@ -278,6 +288,16 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
                 "config_digest": fact.config_digest,
                 "versions_digest": fact.versions_digest,
             }
+        case ImpactReviewed():
+            reviewed: dict[str, Any] = {
+                "cause": fact.cause,
+                "keep": list(fact.keep),
+                "reopen": list(fact.reopen),
+                "rationale": fact.rationale,
+            }
+            if fact.actor is not None:
+                reviewed["actor"] = fact.actor
+            return "impact.reviewed", reviewed
         case AssessmentSuperseded():
             return "assessment.superseded", {
                 "cause": fact.cause,

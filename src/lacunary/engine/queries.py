@@ -114,8 +114,19 @@ def inventory(state: ReviewState) -> Inventory | None:
     )
 
 
+IMPACT_REVIEW = "impact-review:"
+"""Prefix of the blocker on a question whose answer is held for impact review."""
+
+
+def blockers(state: ReviewState, question: Question) -> tuple[str, ...]:
+    """What blocks a question: its manifest blockers, and an impact review if its answer is
+    held."""
+    held = state.held.get(question.key)
+    return question.blockers if held is None else (*question.blockers, IMPACT_REVIEW + held.cause)
+
+
 def status(state: ReviewState, question: Question) -> Status:
-    if question.blockers:
+    if question.blockers or question.key in state.held:
         return Status.BLOCKED
     if question.key in state.conflicts:
         return Status.CONFLICT
@@ -137,8 +148,8 @@ def rank(state: ReviewState, ranker: Ranker | None = None, limit: int | None = N
     open_questions = [q for key, q in state.questions.items() if key not in state.current]
     if ranker is None and limit is not None:
         delivered = state.delivered
-        blocked = [q for q in open_questions if q.blockers]
-        actionable = [q for q in open_questions if not q.blockers]
+        blocked = [q for q in open_questions if q.blockers or q.key in state.held]
+        actionable = [q for q in open_questions if not (q.blockers or q.key in state.held)]
         top = heapq.nsmallest(
             limit,
             actionable,
@@ -192,7 +203,7 @@ def explain(state: ReviewState, key: str) -> Explanation:
         status=status(state, question),
         requires=question.requires,
         delivered=tuple(ref for ref in question.requires if ref in state.delivered),
-        blockers=question.blockers,
+        blockers=blockers(state, question),
         current=state.assessments[current_id] if current_id else None,
         history=tuple(
             sorted(
@@ -207,7 +218,10 @@ def explain(state: ReviewState, key: str) -> Explanation:
 def _gap(state: ReviewState, question: Question) -> Gap:
     missing = tuple(ref for ref in question.requires if ref not in state.delivered)
     reusable = tuple(ref for ref in question.requires if ref in state.delivered)
-    if question.blockers:
+    blocked_by = blockers(state, question)
+    if question.key in state.held:
+        operation = Operation.REVIEW_IMPACT
+    elif question.blockers:
         operation = _blocking_operation(state, question)
     elif question.key in state.conflicts:
         operation = Operation.ADJUDICATE
@@ -229,19 +243,19 @@ def _gap(state: ReviewState, question: Question) -> Gap:
         operation=operation,
         missing_units=missing,
         reusable_units=reusable,
-        blockers=question.blockers,
+        blockers=blocked_by,
         reopen=reopen,
         reason=_reason(state, question, operation, missing, reusable, reopen),
         category=question.category,
         urgency="blocked"
-        if question.blockers
+        if blocked_by
         else "conflict"
         if question.key in state.conflicts
         else "reopened"
         if reopen
         else "open",
         estimated_work=None
-        if question.blockers
+        if blocked_by
         else 1
         if question.key in state.conflicts
         else (1 if missing else 0) + 1,
@@ -257,6 +271,12 @@ def _blocking_operation(state: ReviewState, question: Question) -> Operation:
 
 
 def _describe_blocker(state: ReviewState, question: Question, blocker: str) -> str:
+    if blocker.startswith(IMPACT_REVIEW):
+        held = state.held[question.key]
+        return (
+            f"its answer {held.assessment} is held because the reach of "
+            f"{blocker.removeprefix(IMPACT_REVIEW)} exceeded the policy bound"
+        )
     if blocker == APPLICABILITY_BLOCKER:
         return f"its applicability is undecided ({question.applicability_reason})"
     doc = state.documents.get(blocker)
@@ -273,6 +293,7 @@ def _describe_blocker(state: ReviewState, question: Question, blocker: str) -> s
 
 
 _BLOCKED_NEXT = {
+    Operation.REVIEW_IMPACT: "A reviewer must keep or reopen each held answer.",
     Operation.RESOLVE_APPLICABILITY: "Decide whether the question applies.",
     Operation.OBTAIN_MISSING: "Obtain the missing document.",
     Operation.REPAIR_SOURCE: "Repair or replace the source.",
@@ -301,7 +322,7 @@ def _reason(
             "rationale, or supersede one explicitly."
         )
     elif operation in _BLOCKED_NEXT:
-        why = "; ".join(_describe_blocker(state, question, b) for b in question.blockers)
+        why = "; ".join(_describe_blocker(state, question, b) for b in blockers(state, question))
         parts.append(f"{question.key} is blocked: {why}. {_BLOCKED_NEXT[operation]}")
     elif operation is Operation.DELIVER_UNITS:
         parts.append(f"Deliver {', '.join(missing)} in full.")

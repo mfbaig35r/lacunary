@@ -25,6 +25,7 @@ from lacunary.domain import (
     DependencyRule,
     Document,
     Fact,
+    Held,
     Manifest,
     Question,
     Reopen,
@@ -137,26 +138,13 @@ def propagate(
     return reopened, False
 
 
-def reopen_everything(state: ReviewState, fact: Fact, prior_snapshot: str | None) -> list[Reopen]:
-    """The impact bound was reached: reopen every current answer for review rather than trust a
-    truncated impact set."""
-    reopened = []
+def hold_for_review(state: ReviewState, fact: Fact) -> None:
+    """The impact bound was reached, so the full impact set is unknown. Every answer still current
+    is held: it stops counting and its question is blocked until a reviewer keeps or reopens it
+    (DEP-03). Answers already reopened by the bounded traversal stay reopened."""
     for key, assessment_id in list(state.current.items()):
         del state.current[key]
-        reopen = Reopen(
-            question=key,
-            prior_assessment=assessment_id,
-            codes=(ReopenCode.IMPACT_BOUND,),
-            seq=fact.seq,
-            from_snapshot=prior_snapshot,
-            to_snapshot=fact.snapshot,
-            removed_units=(),
-            added_units=(),
-            path=("the impact of this change exceeded the policy bound; review every answer",),
-        )
-        state.reopened[key] = reopen
-        reopened.append(reopen)
-    return reopened
+        state.held[key] = Held(cause=fact.event_id, assessment=assessment_id, seq=fact.seq)
 
 
 def examined_changes(

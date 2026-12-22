@@ -44,6 +44,7 @@ from lacunary.domain import (
     Fact,
     Gap,
     GapQuery,
+    ImpactReviewed,
     InventoryRefreshFailed,
     Manifest,
     ManifestDelta,
@@ -413,6 +414,25 @@ class Session:
             cache=cache,
         )
 
+    def review_impact(
+        self, cause: str, keep: Sequence[str], reopen: Sequence[str], rationale: str
+    ) -> Receipt:
+        """Decide on the answers held because the reach of `cause` exceeded the impact bound:
+        list every held question once, in `keep` (its answer counts again) or `reopen`."""
+        self._authorize(Action.ADMINISTER)
+        return self.record(
+            ImpactReviewed(
+                event_id=self._id("event"),
+                scope=self.scope,
+                snapshot=self._bound(),
+                cause=cause,
+                keep=tuple(keep),
+                reopen=tuple(reopen),
+                rationale=rationale,
+                actor=self.actor,
+            )
+        )
+
     def adjudication(self, question: str, chosen: str, rationale: str) -> AdjudicationRecorded:
         return AdjudicationRecorded(
             event_id=self._id("event"),
@@ -655,6 +675,11 @@ class AsyncSession:
 
     async def adjudicate(self, question: str, chosen: str, rationale: str) -> Receipt:
         return self.sync.adjudicate(question, chosen, rationale)
+
+    async def review_impact(
+        self, cause: str, keep: Sequence[str], reopen: Sequence[str], rationale: str
+    ) -> Receipt:
+        return self.sync.review_impact(cause, keep, reopen, rationale)
 
     async def record_selection(
         self, refs: Sequence[str] = (), spans: Sequence[Span] = (), stage: str = "selection"

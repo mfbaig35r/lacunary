@@ -1,7 +1,7 @@
 # 0025. Supersession and dependency changes as derived facts
 
-- Status: Provisional, awaiting owner review
-- Effective: 0.0.1 (this change)
+- Status: Accepted
+- Effective: 0.0.1 (e85fa7e)
 - Requirements: fact catalog row B (`assessment.superseded`, `dependency.changed`), EVD-04, DEP-01, RPL-01
 
 ## Decision

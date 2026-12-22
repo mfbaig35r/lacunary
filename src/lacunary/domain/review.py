@@ -31,7 +31,7 @@ class ReopenCode(StrEnum):
     RULE_AFFECTED = "RULE_AFFECTED"  # a reviewed dependency rule names this question
     UPSTREAM_CHANGED = "UPSTREAM_CHANGED"  # an answer this one relied on reopened or changed
     EXAMINED_CHANGED = "EXAMINED_CHANGED"  # a document an absence certificate examined changed
-    IMPACT_BOUND = "IMPACT_BOUND"  # the impact set exceeded the policy bound; all answers reopen
+    IMPACT_BOUND = "IMPACT_BOUND"  # held when the impact bound was reached; a reviewer reopened it
 
 
 class DependencyKind(StrEnum):
@@ -59,6 +59,17 @@ class Operation(StrEnum):
     REPAIR_SOURCE = "repair_source"  # make an unreadable or partly parsed document usable
     DELIVER_UNITS = "deliver_units"  # put exact versioned units in front of the assessor
     ASSESS = "assess"  # evidence is complete; record a qualifying answer
+    REVIEW_IMPACT = "review_impact"  # a change's reach exceeded the bound; a reviewer must decide
+
+
+@dataclass(frozen=True, slots=True)
+class Held:
+    """A current answer set aside because a change's reach exceeded the policy bound (DEP-03). It
+    does not count until a reviewer keeps or reopens it with `impact.reviewed`."""
+
+    cause: str  # event ID of the change
+    assessment: str
+    seq: int
 
 
 @dataclass(frozen=True, slots=True)

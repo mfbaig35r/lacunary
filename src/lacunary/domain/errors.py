@@ -43,6 +43,8 @@ class ErrorCode(StrEnum):
     UNKNOWN_RUN = "UNKNOWN_RUN"
     DERIVED_FACT = "DERIVED_FACT"  # a client submitted a fact only the ledger may write
     DERIVED_MISMATCH = "DERIVED_MISMATCH"  # a derived fact the engine does not derive
+    NO_IMPACT_HOLD = "NO_IMPACT_HOLD"  # no answers are held for review under that cause
+    INCOMPLETE_REVIEW = "INCOMPLETE_REVIEW"  # an impact review must place every held answer once
     UNKNOWN_CALL = "UNKNOWN_CALL"
     IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT"
     UNAVAILABLE_POSITION = "UNAVAILABLE_POSITION"
@@ -100,6 +102,8 @@ CATEGORIES: dict[ErrorCode, ErrorCategory] = {
     ErrorCode.UNKNOWN_RUN: ErrorCategory.REFERENCE,
     ErrorCode.DERIVED_FACT: ErrorCategory.INPUT,
     ErrorCode.DERIVED_MISMATCH: ErrorCategory.STREAM,
+    ErrorCode.NO_IMPACT_HOLD: ErrorCategory.REFERENCE,
+    ErrorCode.INCOMPLETE_REVIEW: ErrorCategory.INPUT,
 }
 
 

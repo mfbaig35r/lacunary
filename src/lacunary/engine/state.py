@@ -11,6 +11,7 @@ from lacunary.domain import (
     CaptureDegraded,
     Document,
     Fact,
+    Held,
     InventoryRefreshFailed,
     Manifest,
     PlanRecorded,
@@ -59,6 +60,7 @@ class ReviewState:
     assessments: dict[str, AssessmentRecord] = field(default_factory=dict)
     current: dict[str, str] = field(default_factory=dict)
     reopened: dict[str, Reopen] = field(default_factory=dict)
+    held: dict[str, Held] = field(default_factory=dict)  # by question, awaiting impact review
     conflicts: dict[str, tuple[str, ...]] = field(default_factory=dict)  # competing answers
     adjudications: dict[str, AdjudicationRecorded] = field(default_factory=dict)
     downstream: dict[str, frozenset[str]] = field(default_factory=dict)  # reverse upstream index
@@ -105,6 +107,7 @@ class ReviewState:
             assessments=dict(self.assessments),
             current=dict(self.current),
             reopened=dict(self.reopened),
+            held=dict(self.held),
             conflicts=dict(self.conflicts),
             adjudications=dict(self.adjudications),
             downstream=dict(self.downstream),

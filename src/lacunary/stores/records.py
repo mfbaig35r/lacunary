@@ -48,6 +48,7 @@ FAMILY_VERSIONS: dict[str, tuple[int, int]] = {
     "run.started": (1, 0),
     "run.ended": (1, 0),
     "assessment.superseded": (1, 0),
+    "impact.reviewed": (1, 0),
     "dependency.changed": (1, 0),
 }
 """The newest version of each event family this release writes and fully understands."""

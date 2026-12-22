@@ -23,6 +23,7 @@ from lacunary.domain import (
     Disposition,
     ErrorCode,
     Fact,
+    ImpactReviewed,
     InventoryRefreshFailed,
     ManifestPublished,
     ManifestRevised,
@@ -55,8 +56,8 @@ from lacunary.engine.dependencies import (
     edges,
     examined_changes,
     family_changes,
+    hold_for_review,
     propagate,
-    reopen_everything,
 )
 from lacunary.engine.evidence import check_absence, equivalent
 from lacunary.engine.manifests import DeltaError, apply_delta
@@ -192,6 +193,8 @@ def _apply(state: ReviewState, fact: Fact, policy: Policy) -> list[Reopen]:
             return _publish(state, fact, manifest, policy)
         case AdjudicationRecorded():
             _adjudicate(state, fact)
+        case ImpactReviewed():
+            return _review_impact(state, fact)
         case AssessmentSuperseded() | DependencyChanged():
             expected = state.consequences.pop(fact.event_id, None)
             _require(
@@ -308,6 +311,17 @@ def _publish(state: ReviewState, fact: Fact, manifest: Manifest, policy: Policy)
         state.reopened[key] = reopen
         reopened.append(reopen)
         invalidated.append((assessment_id, (*path, f"{key} reopened")))
+    for key, held in list(state.held.items()):
+        # An answer held for review whose own question changed reopens for that change, so a
+        # reviewer can never keep an answer to a question that is no longer the same.
+        old, new = state.questions[key], questions.get(key)
+        codes, path = direct_reasons(old, new, changes, rules) if new else ((), ())
+        if new is None or codes:
+            del state.held[key]
+        if new is not None and codes:
+            reopen = _reopen(old, new, held.assessment, fact, state.snapshot, codes, path)
+            state.reopened[key] = reopen
+            reopened.append(reopen)
     for key, competing in list(state.conflicts.items()):
         old, new = state.questions[key], questions.get(key)
         codes, path = direct_reasons(old, new, changes, rules) if new else ((), ())
@@ -320,7 +334,7 @@ def _publish(state: ReviewState, fact: Fact, manifest: Manifest, policy: Policy)
     spread, overflow = propagate(state, invalidated, fact, state.snapshot, policy.max_impact)
     reopened += spread
     if overflow:
-        reopened += reopen_everything(state, fact, state.snapshot)
+        hold_for_review(state, fact)
     state.reopened = {k: r for k, r in state.reopened.items() if k in questions}
     state.transition = _transition(state, fact, manifest, units, questions, reopened, overflow)
 
@@ -541,6 +555,12 @@ def _assess(state: ReviewState, fact: AssessmentRecorded, policy: Policy) -> lis
         raise Rejected(ErrorCode.UNKNOWN_QUESTION, fact.event_id, fact.question)
     _require(not question.blockers, ErrorCode.BLOCKED, fact, f"{question.key} is blocked")
     _require(
+        question.key not in state.held,
+        ErrorCode.BLOCKED,
+        fact,
+        f"{question.key} is held for impact review",
+    )
+    _require(
         fact.assessment_id not in state.assessments,
         ErrorCode.DUPLICATE_ASSESSMENT,
         fact,
@@ -650,7 +670,9 @@ def _spread(
     policy: Policy,
 ) -> list[Reopen]:
     reopened, overflow = propagate(state, invalidated, fact, state.snapshot, policy.max_impact)
-    return reopened + (reopen_everything(state, fact, state.snapshot) if overflow else [])
+    if overflow:
+        hold_for_review(state, fact)
+    return reopened
 
 
 def _adjudicate(state: ReviewState, fact: AdjudicationRecorded) -> None:
@@ -678,6 +700,43 @@ def _adjudicate(state: ReviewState, fact: AdjudicationRecorded) -> None:
                 SupersessionOutcome.ADJUDICATED,
                 (step,),
             )
+
+
+def _review_impact(state: ReviewState, fact: ImpactReviewed) -> list[Reopen]:
+    """A reviewer places every answer held for one cause: kept answers count again, the rest
+    reopen."""
+    held = {key: h for key, h in state.held.items() if h.cause == fact.cause}
+    _require(bool(held), ErrorCode.NO_IMPACT_HOLD, fact, f"nothing is held for {fact.cause}")
+    placed = [*fact.keep, *fact.reopen]
+    _require(
+        len(placed) == len(set(placed)) and set(placed) == held.keys(),
+        ErrorCode.INCOMPLETE_REVIEW,
+        fact,
+        f"place each of {', '.join(sorted(held))} exactly once",
+    )
+    for key in fact.keep:
+        state.current[key] = held[key].assessment
+        del state.held[key]
+    reopened = []
+    for key in fact.reopen:
+        del state.held[key]
+        reopen = Reopen(
+            question=key,
+            prior_assessment=held[key].assessment,
+            codes=(ReopenCode.IMPACT_BOUND,),
+            seq=fact.seq,
+            from_snapshot=fact.snapshot,
+            to_snapshot=fact.snapshot,
+            removed_units=(),
+            added_units=(),
+            path=(
+                f"the reach of {fact.cause} exceeded the policy bound",
+                f"{key} reopened by impact review {fact.event_id}",
+            ),
+        )
+        state.reopened[key] = reopen
+        reopened.append(reopen)
+    return reopened
 
 
 def _derived_id(cause: str, kind: str, subject: str) -> str:
@@ -808,6 +867,7 @@ _KINDS: dict[type[Fact], str] = {
     AssessmentRecorded: "assessments",
     ManifestRevised: "manifests",
     AdjudicationRecorded: "adjudications",
+    ImpactReviewed: "impact_reviews",
     CallStarted: "calls_started",
     CallEnded: "calls_ended",
 }
