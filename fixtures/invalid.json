@@ -1,0 +1,540 @@
+[
+  {
+    "name": "invented property",
+    "prefix": 2,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 3,
+      "snapshot": "S1",
+      "event_id": "E3",
+      "event_type": "delivery.recorded",
+      "payload": {
+        "boundary": "model",
+        "ack": true,
+        "full": [
+          "U1",
+          "U2"
+        ],
+        "partial": [
+          "U3a"
+        ]
+      },
+      "verified_by_model": true
+    },
+    "error": "SCHEMA"
+  },
+  {
+    "name": "unconfirmed handoff",
+    "prefix": 2,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 3,
+      "snapshot": "S1",
+      "event_id": "E3",
+      "event_type": "delivery.recorded",
+      "payload": {
+        "boundary": "model",
+        "ack": false,
+        "full": [
+          "U1",
+          "U2"
+        ],
+        "partial": [
+          "U3a"
+        ]
+      }
+    },
+    "error": "SCHEMA"
+  },
+  {
+    "name": "duplicate reference",
+    "prefix": 1,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 2,
+      "snapshot": "S1",
+      "event_id": "E2",
+      "event_type": "retrieval.recorded",
+      "payload": {
+        "refs": [
+          "U1",
+          "U1"
+        ]
+      }
+    },
+    "error": "SCHEMA"
+  },
+  {
+    "name": "negative weight",
+    "prefix": 0,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 1,
+      "snapshot": "S1",
+      "event_id": "E1",
+      "event_type": "manifest.published",
+      "payload": {
+        "documents": [
+          {
+            "id": "D1",
+            "rev": "a",
+            "state": "parsed"
+          },
+          {
+            "id": "D2",
+            "rev": "a",
+            "state": "parsed"
+          },
+          {
+            "id": "D3",
+            "rev": "a",
+            "state": "unparsed"
+          }
+        ],
+        "units": [
+          {
+            "ref": "U1",
+            "doc": "D1",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "ref": "U2",
+            "doc": "D1",
+            "rev": "a",
+            "weight": 3
+          },
+          {
+            "ref": "U3a",
+            "doc": "D2",
+            "rev": "a",
+            "weight": 5
+          }
+        ],
+        "questions": [
+          {
+            "id": "K1",
+            "subject": "F1",
+            "objective": "assignment-v1",
+            "requires": [
+              "U1"
+            ],
+            "blocked_by": [],
+            "weight": -1
+          },
+          {
+            "id": "K2",
+            "subject": "F1",
+            "objective": "control-v1",
+            "requires": [
+              "U2",
+              "U3a"
+            ],
+            "blocked_by": [],
+            "weight": 6
+          },
+          {
+            "id": "K3",
+            "subject": "F2",
+            "objective": "liability-v1",
+            "requires": [],
+            "blocked_by": [
+              "D3"
+            ],
+            "weight": 2
+          }
+        ]
+      }
+    },
+    "error": "SCHEMA"
+  },
+  {
+    "name": "cross-matter event",
+    "prefix": 3,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "other",
+        "collection": "portfolio"
+      },
+      "seq": 4,
+      "snapshot": "S1",
+      "event_id": "E4",
+      "event_type": "assessment.recorded",
+      "payload": {
+        "assessment_id": "A1",
+        "question": "K1",
+        "disposition": "present",
+        "evidence": [
+          {
+            "unit": "U1",
+            "delivery": "E3"
+          }
+        ]
+      }
+    },
+    "error": "WRONG_SCOPE"
+  },
+  {
+    "name": "sequence discontinuity",
+    "prefix": 4,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 6,
+      "snapshot": "S1",
+      "event_id": "E5",
+      "event_type": "delivery.recorded",
+      "payload": {
+        "boundary": "model",
+        "ack": true,
+        "full": [
+          "U3a"
+        ],
+        "partial": []
+      }
+    },
+    "error": "SEQUENCE"
+  },
+  {
+    "name": "stale assessment",
+    "prefix": 8,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 9,
+      "snapshot": "S1",
+      "event_id": "E9",
+      "event_type": "assessment.recorded",
+      "payload": {
+        "assessment_id": "A3",
+        "question": "K2",
+        "disposition": "present",
+        "evidence": [
+          {
+            "unit": "U2",
+            "delivery": "E3"
+          },
+          {
+            "unit": "U3b",
+            "delivery": "E8"
+          }
+        ]
+      }
+    },
+    "error": "STALE_SNAPSHOT"
+  },
+  {
+    "name": "unknown unit",
+    "prefix": 1,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 2,
+      "snapshot": "S1",
+      "event_id": "E2",
+      "event_type": "retrieval.recorded",
+      "payload": {
+        "refs": [
+          "missing"
+        ]
+      }
+    },
+    "error": "UNKNOWN_UNIT"
+  },
+  {
+    "name": "partial used as full",
+    "prefix": 5,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 6,
+      "snapshot": "S1",
+      "event_id": "E6",
+      "event_type": "assessment.recorded",
+      "payload": {
+        "assessment_id": "A2",
+        "question": "K2",
+        "disposition": "present",
+        "evidence": [
+          {
+            "unit": "U2",
+            "delivery": "E3"
+          },
+          {
+            "unit": "U3a",
+            "delivery": "E3"
+          }
+        ]
+      }
+    },
+    "error": "INVALID_EVIDENCE"
+  },
+  {
+    "name": "missing required base",
+    "prefix": 8,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 9,
+      "snapshot": "S2",
+      "event_id": "E9",
+      "event_type": "assessment.recorded",
+      "payload": {
+        "assessment_id": "A3",
+        "question": "K2",
+        "disposition": "present",
+        "evidence": [
+          {
+            "unit": "U3b",
+            "delivery": "E8"
+          }
+        ]
+      }
+    },
+    "error": "INVALID_EVIDENCE"
+  },
+  {
+    "name": "delivery from old revision",
+    "prefix": 8,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 9,
+      "snapshot": "S2",
+      "event_id": "E9",
+      "event_type": "assessment.recorded",
+      "payload": {
+        "assessment_id": "A3",
+        "question": "K2",
+        "disposition": "present",
+        "evidence": [
+          {
+            "unit": "U2",
+            "delivery": "E3"
+          },
+          {
+            "unit": "U3b",
+            "delivery": "E5"
+          }
+        ]
+      }
+    },
+    "error": "INVALID_EVIDENCE"
+  },
+  {
+    "name": "blocked obligation",
+    "prefix": 3,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 4,
+      "snapshot": "S1",
+      "event_id": "E4",
+      "event_type": "assessment.recorded",
+      "payload": {
+        "assessment_id": "A1",
+        "question": "K3",
+        "disposition": "present",
+        "evidence": [
+          {
+            "unit": "U1",
+            "delivery": "E3"
+          }
+        ]
+      }
+    },
+    "error": "BLOCKED"
+  },
+  {
+    "name": "identical alias with changed version",
+    "prefix": 6,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 7,
+      "snapshot": "S2",
+      "event_id": "E7",
+      "event_type": "manifest.published",
+      "payload": {
+        "documents": [
+          {
+            "id": "D1",
+            "rev": "a",
+            "state": "parsed"
+          },
+          {
+            "id": "D2",
+            "rev": "b",
+            "state": "parsed"
+          },
+          {
+            "id": "D3",
+            "rev": "a",
+            "state": "unparsed"
+          }
+        ],
+        "units": [
+          {
+            "ref": "U1",
+            "doc": "D1",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "ref": "U2",
+            "doc": "D1",
+            "rev": "a",
+            "weight": 3
+          },
+          {
+            "ref": "U3a",
+            "doc": "D2",
+            "rev": "b",
+            "weight": 5
+          }
+        ],
+        "questions": [
+          {
+            "id": "K1",
+            "subject": "F1",
+            "objective": "assignment-v1",
+            "requires": [
+              "U1"
+            ],
+            "blocked_by": [],
+            "weight": 2
+          },
+          {
+            "id": "K2",
+            "subject": "F1",
+            "objective": "control-v1",
+            "requires": [
+              "U2",
+              "U3b"
+            ],
+            "blocked_by": [],
+            "weight": 6
+          },
+          {
+            "id": "K3",
+            "subject": "F2",
+            "objective": "liability-v1",
+            "requires": [],
+            "blocked_by": [
+              "D3"
+            ],
+            "weight": 2
+          }
+        ]
+      }
+    },
+    "error": "REUSED_UNIT"
+  },
+  {
+    "name": "ambiguous delivery",
+    "prefix": 2,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 3,
+      "snapshot": "S1",
+      "event_id": "E3",
+      "event_type": "delivery.recorded",
+      "payload": {
+        "boundary": "model",
+        "ack": true,
+        "full": [
+          "U1",
+          "U2"
+        ],
+        "partial": [
+          "U2"
+        ]
+      }
+    },
+    "error": "AMBIGUOUS_SPANS"
+  },
+  {
+    "name": "event reused for different content",
+    "prefix": 7,
+    "mutated_event": {
+      "schema_version": "projection/1",
+      "scope": {
+        "tenant": "demo",
+        "matter": "synthetic",
+        "collection": "portfolio"
+      },
+      "seq": 8,
+      "snapshot": "S2",
+      "event_id": "E2",
+      "event_type": "delivery.recorded",
+      "payload": {
+        "boundary": "model",
+        "ack": true,
+        "full": [
+          "U3b"
+        ],
+        "partial": []
+      }
+    },
+    "error": "EVENT_ID_CONFLICT"
+  }
+]

@@ -1,0 +1,71 @@
+"""Shared test harness: fixture loading, schema validation and replay through the engine."""
+
+from __future__ import annotations
+
+import importlib.util
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from jsonschema import Draft202012Validator
+
+from lacunary.adapters.interchange import decode_event, loads, project
+from lacunary.domain import ErrorCode, Fact, Rejected
+from lacunary.engine import ReviewState, apply_batch
+
+ROOT = Path(__file__).resolve().parents[1]
+
+Event = dict[str, Any]
+
+
+def read(relative: str) -> Any:
+    return loads((ROOT / relative).read_text(encoding="utf-8"))
+
+
+VALIDATOR = Draft202012Validator(read("contracts/projection.schema.json"))
+EVENTS: list[Event] = read("fixtures/amendment.json")
+EXPECTED: list[dict[str, Any]] = read("fixtures/expected.json")
+INVALID: list[dict[str, Any]] = read("fixtures/invalid.json")
+
+
+def decode(event: Event) -> Fact:
+    if not VALIDATOR.is_valid(event):
+        raise Rejected(ErrorCode.SCHEMA, event.get("event_id"), "fails the projection contract")
+    return decode_event(event)
+
+
+def replay(events: Iterable[Event]) -> list[dict[str, Any]]:
+    """One event per batch, projecting after each accepted event, like the reference checker."""
+    state = ReviewState()
+    projections = []
+    for event in events:
+        applied = apply_batch(state, [decode(event)])
+        state = applied.state
+        if applied.accepted:
+            projections.append(project(state))
+    return projections
+
+
+def run(events: Sequence[Event], batch_sizes: Iterable[int] = ()) -> ReviewState:
+    """Apply events in consecutive batches of the given sizes; the remainder forms one batch."""
+    state, start = ReviewState(), 0
+    for size in [*batch_sizes, len(events)]:
+        batch = events[start : start + size]
+        if batch:
+            state = apply_batch(state, [decode(e) for e in batch]).state
+        start += size
+    return state
+
+
+def state_at(seq: int) -> ReviewState:
+    return run(EVENTS[:seq])
+
+
+def oracle() -> ModuleType:
+    """The handoff's reference checker, loaded unmodified."""
+    spec = importlib.util.spec_from_file_location("lacunary_oracle", ROOT / "checks" / "verify.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module

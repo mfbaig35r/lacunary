@@ -1,0 +1,473 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Lacunary trusted projection fixture, v1",
+  "description": "One synthetic, normalized fact. No public ingestion or transport authority.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "projection/1"
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "tenant": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "matter": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "collection": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          "required": [
+            "tenant",
+            "matter",
+            "collection"
+          ],
+          "additionalProperties": false
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "event_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "event_type": {
+          "const": "manifest.published"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "documents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "rev": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "state": {
+                    "enum": [
+                      "parsed",
+                      "unparsed"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "rev",
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              "uniqueItems": true,
+              "minItems": 1,
+              "maxItems": 1000
+            },
+            "units": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "doc": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "rev": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "weight": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  }
+                },
+                "required": [
+                  "ref",
+                  "doc",
+                  "rev",
+                  "weight"
+                ],
+                "additionalProperties": false
+              },
+              "uniqueItems": true,
+              "minItems": 0,
+              "maxItems": 1000
+            },
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "subject": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "objective": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "requires": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "uniqueItems": true,
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "blocked_by": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "uniqueItems": true,
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "weight": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  }
+                },
+                "required": [
+                  "id",
+                  "subject",
+                  "objective",
+                  "requires",
+                  "blocked_by",
+                  "weight"
+                ],
+                "additionalProperties": false
+              },
+              "uniqueItems": true,
+              "minItems": 0,
+              "maxItems": 1000
+            }
+          },
+          "required": [
+            "documents",
+            "units",
+            "questions"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schema_version",
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "projection/1"
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "tenant": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "matter": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "collection": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          "required": [
+            "tenant",
+            "matter",
+            "collection"
+          ],
+          "additionalProperties": false
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "event_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "event_type": {
+          "const": "retrieval.recorded"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "refs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "uniqueItems": true,
+              "minItems": 0,
+              "maxItems": 1000
+            }
+          },
+          "required": [
+            "refs"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schema_version",
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "projection/1"
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "tenant": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "matter": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "collection": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          "required": [
+            "tenant",
+            "matter",
+            "collection"
+          ],
+          "additionalProperties": false
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "event_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "event_type": {
+          "const": "delivery.recorded"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "boundary": {
+              "const": "model"
+            },
+            "ack": {
+              "const": true
+            },
+            "full": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "uniqueItems": true,
+              "minItems": 0,
+              "maxItems": 1000
+            },
+            "partial": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "uniqueItems": true,
+              "minItems": 0,
+              "maxItems": 1000
+            }
+          },
+          "required": [
+            "boundary",
+            "ack",
+            "full",
+            "partial"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schema_version",
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "projection/1"
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "tenant": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "matter": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "collection": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          "required": [
+            "tenant",
+            "matter",
+            "collection"
+          ],
+          "additionalProperties": false
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "event_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "event_type": {
+          "const": "assessment.recorded"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "assessment_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "question": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "disposition": {
+              "const": "present"
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "delivery": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "delivery"
+                ],
+                "additionalProperties": false
+              },
+              "uniqueItems": true,
+              "minItems": 1,
+              "maxItems": 1000
+            }
+          },
+          "required": [
+            "assessment_id",
+            "question",
+            "disposition",
+            "evidence"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schema_version",
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

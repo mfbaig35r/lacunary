@@ -1,0 +1,329 @@
+[
+  {
+    "schema_version": "projection/1",
+    "scope": {
+      "tenant": "demo",
+      "matter": "synthetic",
+      "collection": "portfolio"
+    },
+    "seq": 1,
+    "snapshot": "S1",
+    "event_id": "E1",
+    "event_type": "manifest.published",
+    "payload": {
+      "documents": [
+        {
+          "id": "D1",
+          "rev": "a",
+          "state": "parsed"
+        },
+        {
+          "id": "D2",
+          "rev": "a",
+          "state": "parsed"
+        },
+        {
+          "id": "D3",
+          "rev": "a",
+          "state": "unparsed"
+        }
+      ],
+      "units": [
+        {
+          "ref": "U1",
+          "doc": "D1",
+          "rev": "a",
+          "weight": 2
+        },
+        {
+          "ref": "U2",
+          "doc": "D1",
+          "rev": "a",
+          "weight": 3
+        },
+        {
+          "ref": "U3a",
+          "doc": "D2",
+          "rev": "a",
+          "weight": 5
+        }
+      ],
+      "questions": [
+        {
+          "id": "K1",
+          "subject": "F1",
+          "objective": "assignment-v1",
+          "requires": [
+            "U1"
+          ],
+          "blocked_by": [],
+          "weight": 2
+        },
+        {
+          "id": "K2",
+          "subject": "F1",
+          "objective": "control-v1",
+          "requires": [
+            "U2",
+            "U3a"
+          ],
+          "blocked_by": [],
+          "weight": 6
+        },
+        {
+          "id": "K3",
+          "subject": "F2",
+          "objective": "liability-v1",
+          "requires": [],
+          "blocked_by": [
+            "D3"
+          ],
+          "weight": 2
+        }
+      ]
+    }
+  },
+  {
+    "schema_version": "projection/1",
+    "scope": {
+      "tenant": "demo",
+      "matter": "synthetic",
+      "collection": "portfolio"
+    },
+    "seq": 2,
+    "snapshot": "S1",
+    "event_id": "E2",
+    "event_type": "retrieval.recorded",
+    "payload": {
+      "refs": [
+        "U1",
+        "U2",
+        "U3a"
+      ]
+    }
+  },
+  {
+    "schema_version": "projection/1",
+    "scope": {
+      "tenant": "demo",
+      "matter": "synthetic",
+      "collection": "portfolio"
+    },
+    "seq": 3,
+    "snapshot": "S1",
+    "event_id": "E3",
+    "event_type": "delivery.recorded",
+    "payload": {
+      "boundary": "model",
+      "ack": true,
+      "full": [
+        "U1",
+        "U2"
+      ],
+      "partial": [
+        "U3a"
+      ]
+    }
+  },
+  {
+    "schema_version": "projection/1",
+    "scope": {
+      "tenant": "demo",
+      "matter": "synthetic",
+      "collection": "portfolio"
+    },
+    "seq": 4,
+    "snapshot": "S1",
+    "event_id": "E4",
+    "event_type": "assessment.recorded",
+    "payload": {
+      "assessment_id": "A1",
+      "question": "K1",
+      "disposition": "present",
+      "evidence": [
+        {
+          "unit": "U1",
+          "delivery": "E3"
+        }
+      ]
+    }
+  },
+  {
+    "schema_version": "projection/1",
+    "scope": {
+      "tenant": "demo",
+      "matter": "synthetic",
+      "collection": "portfolio"
+    },
+    "seq": 5,
+    "snapshot": "S1",
+    "event_id": "E5",
+    "event_type": "delivery.recorded",
+    "payload": {
+      "boundary": "model",
+      "ack": true,
+      "full": [
+        "U3a"
+      ],
+      "partial": []
+    }
+  },
+  {
+    "schema_version": "projection/1",
+    "scope": {
+      "tenant": "demo",
+      "matter": "synthetic",
+      "collection": "portfolio"
+    },
+    "seq": 6,
+    "snapshot": "S1",
+    "event_id": "E6",
+    "event_type": "assessment.recorded",
+    "payload": {
+      "assessment_id": "A2",
+      "question": "K2",
+      "disposition": "present",
+      "evidence": [
+        {
+          "unit": "U2",
+          "delivery": "E3"
+        },
+        {
+          "unit": "U3a",
+          "delivery": "E5"
+        }
+      ]
+    }
+  },
+  {
+    "schema_version": "projection/1",
+    "scope": {
+      "tenant": "demo",
+      "matter": "synthetic",
+      "collection": "portfolio"
+    },
+    "seq": 7,
+    "snapshot": "S2",
+    "event_id": "E7",
+    "event_type": "manifest.published",
+    "payload": {
+      "documents": [
+        {
+          "id": "D1",
+          "rev": "a",
+          "state": "parsed"
+        },
+        {
+          "id": "D2",
+          "rev": "b",
+          "state": "parsed"
+        },
+        {
+          "id": "D3",
+          "rev": "a",
+          "state": "unparsed"
+        }
+      ],
+      "units": [
+        {
+          "ref": "U1",
+          "doc": "D1",
+          "rev": "a",
+          "weight": 2
+        },
+        {
+          "ref": "U2",
+          "doc": "D1",
+          "rev": "a",
+          "weight": 3
+        },
+        {
+          "ref": "U3b",
+          "doc": "D2",
+          "rev": "b",
+          "weight": 5
+        }
+      ],
+      "questions": [
+        {
+          "id": "K1",
+          "subject": "F1",
+          "objective": "assignment-v1",
+          "requires": [
+            "U1"
+          ],
+          "blocked_by": [],
+          "weight": 2
+        },
+        {
+          "id": "K2",
+          "subject": "F1",
+          "objective": "control-v1",
+          "requires": [
+            "U2",
+            "U3b"
+          ],
+          "blocked_by": [],
+          "weight": 6
+        },
+        {
+          "id": "K3",
+          "subject": "F2",
+          "objective": "liability-v1",
+          "requires": [],
+          "blocked_by": [
+            "D3"
+          ],
+          "weight": 2
+        }
+      ]
+    }
+  },
+  {
+    "schema_version": "projection/1",
+    "scope": {
+      "tenant": "demo",
+      "matter": "synthetic",
+      "collection": "portfolio"
+    },
+    "seq": 8,
+    "snapshot": "S2",
+    "event_id": "E8",
+    "event_type": "delivery.recorded",
+    "payload": {
+      "boundary": "model",
+      "ack": true,
+      "full": [
+        "U3b"
+      ],
+      "partial": []
+    }
+  },
+  {
+    "schema_version": "projection/1",
+    "scope": {
+      "tenant": "demo",
+      "matter": "synthetic",
+      "collection": "portfolio"
+    },
+    "seq": 9,
+    "snapshot": "S2",
+    "event_id": "E9",
+    "event_type": "assessment.recorded",
+    "payload": {
+      "assessment_id": "A3",
+      "question": "K2",
+      "disposition": "present",
+      "evidence": [
+        {
+          "unit": "U2",
+          "delivery": "E3"
+        },
+        {
+          "unit": "U3b",
+          "delivery": "E8"
+        }
+      ]
+    }
+  }
+]

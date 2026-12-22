@@ -1,0 +1,17 @@
+test_id,gate,exercise,pass_condition
+X01,A,Overlapping chunks and repeated retrieval,One canonical unit counted. No duplicate increase.
+X02,A,Two partial requests cover a full unit in aggregate,Credit stays partial under the single-request rule.
+X03,A,Full delivery with an unrelated conclusion,Only the evidenced obligation gets credit.
+X04,A,"Replay the nine-event fixture, then resume at every prefix","Every exact ratio, status and next action matches."
+X05,A,Change one amendment and deliver a late result,Only current dependencies count. Old evidence remains historical.
+X06,B,"Async cancellation, nested hooks and cache hit","No duplicate credit, hidden delivery or leaked context."
+X07,B,"Zero sum, all excluded, partial scope and missing file","Explicit reasons, scoped totals and blocker visibility"
+X08,B,"Random updates, retries and removals",Incremental state equals full replay after every batch.
+X09,B,Corrupted checkpoint and invalid event schema,Verified fallback or explicit failure at a known boundary
+X10,C,"Direct SQL role, colliding tenant IDs and revoked cursor",No unauthorized output across any access path
+X11,C,Restore with outstanding actions and retention holds,Holds survive. Outstanding costs reconcile exactly once.
+X12,C,"Compare SDK, MCP, REST, dashboard and export","Same scoped totals, positions, caveats and ordering"
+X13,D,Workers contend for the last affordable action,"One valid reservation, one effective settlement"
+X14,D,"Rare, systematic, missing and ambiguous content",Correct distinct signal or justified abstention
+X15,D,Adaptive and static planners on held-out matters,Pass preregistered effectiveness and safety thresholds.
+X16,R,Python and native engines consume the same streams,No unexplained difference in deterministic output.

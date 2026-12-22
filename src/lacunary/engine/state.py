@@ -1,0 +1,65 @@
+"""Logical state of one scope's stream."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from lacunary.domain import (
+    AssessmentRecord,
+    Document,
+    Fact,
+    Question,
+    Reopen,
+    Scope,
+    Unit,
+)
+
+
+@dataclass(slots=True)
+class ReviewState:
+    """Everything the engine needs to continue a stream, and nothing it could fetch from outside.
+
+    Callers treat it as a value: `apply_batch` works on a copy and returns the new state, so a
+    rejected batch leaves the caller's state exactly as it was. The copy is O(state) per batch;
+    that is the price of simplicity until a measured baseline says otherwise.
+    """
+
+    scope: Scope | None = None
+    head: int = 0
+    snapshot: str | None = None
+    seen: dict[str, Fact] = field(default_factory=dict)
+
+    # The active snapshot's membership.
+    documents: dict[str, Document] = field(default_factory=dict)
+    units: dict[str, Unit] = field(default_factory=dict)
+    questions: dict[str, Question] = field(default_factory=dict)
+
+    # Every unit alias ever published, bound to its (document, revision) for good.
+    unit_identity: dict[str, tuple[str, str]] = field(default_factory=dict)
+
+    # Exposure is historical and keyed by immutable alias; ratios intersect it with current units.
+    retrieved: set[str] = field(default_factory=set)
+    delivered: set[str] = field(default_factory=set)
+    deliveries: dict[str, frozenset[str]] = field(default_factory=dict)
+
+    assessments: dict[str, AssessmentRecord] = field(default_factory=dict)
+    current: dict[str, str] = field(default_factory=dict)
+    reopened: dict[str, Reopen] = field(default_factory=dict)
+
+    def copy(self) -> ReviewState:
+        return ReviewState(
+            scope=self.scope,
+            head=self.head,
+            snapshot=self.snapshot,
+            seen=dict(self.seen),
+            documents=dict(self.documents),
+            units=dict(self.units),
+            questions=dict(self.questions),
+            unit_identity=dict(self.unit_identity),
+            retrieved=set(self.retrieved),
+            delivered=set(self.delivered),
+            deliveries=dict(self.deliveries),
+            assessments=dict(self.assessments),
+            current=dict(self.current),
+            reopened=dict(self.reopened),
+        )

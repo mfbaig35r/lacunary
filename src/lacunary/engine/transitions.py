@@ -1,0 +1,218 @@
+"""Deterministic transitions: ordered facts in, next state out. No clocks, I/O or randomness."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from typing import TypeVar
+
+from lacunary.domain import (
+    AssessmentRecord,
+    AssessmentRecorded,
+    DeliveryRecorded,
+    ErrorCode,
+    Fact,
+    ManifestPublished,
+    ParseState,
+    Question,
+    Rejected,
+    Reopen,
+    ReopenCode,
+    RetrievalRecorded,
+)
+from lacunary.engine.state import ReviewState
+
+MODEL_BOUNDARY = "model"
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True, slots=True)
+class Applied:
+    """The result of one atomic batch."""
+
+    state: ReviewState
+    accepted: tuple[str, ...]
+    deduplicated: tuple[str, ...]
+    reopened: tuple[Reopen, ...]
+
+
+def apply_batch(state: ReviewState, facts: Iterable[Fact]) -> Applied:
+    """Apply ordered facts atomically. Raises `Rejected` and leaves `state` untouched if any fact
+    is invalid. An exact retry of an accepted fact is skipped, not re-applied."""
+    nxt = state.copy()
+    accepted: list[str] = []
+    deduplicated: list[str] = []
+    reopened: list[Reopen] = []
+    for fact in facts:
+        if _admit(nxt, fact):
+            reopened.extend(_apply(nxt, fact))
+            nxt.seen[fact.event_id] = fact
+            nxt.head = fact.seq
+            accepted.append(fact.event_id)
+        else:
+            deduplicated.append(fact.event_id)
+    return Applied(nxt, tuple(accepted), tuple(deduplicated), tuple(reopened))
+
+
+def _admit(state: ReviewState, fact: Fact) -> bool:
+    """Stream-level checks. False means an exact duplicate of an accepted fact."""
+    if state.scope is None:
+        state.scope = fact.scope
+    _require(
+        fact.scope == state.scope, ErrorCode.WRONG_SCOPE, fact, "fact belongs to another scope"
+    )
+    prior = state.seen.get(fact.event_id)
+    if prior is not None:
+        _require(prior == fact, ErrorCode.EVENT_ID_CONFLICT, fact, "event ID reused")
+        return False
+    _require(fact.seq == state.head + 1, ErrorCode.SEQUENCE, fact, f"expected seq {state.head + 1}")
+    if not isinstance(fact, ManifestPublished):
+        _require(
+            fact.snapshot == state.snapshot,
+            ErrorCode.STALE_SNAPSHOT,
+            fact,
+            f"active snapshot is {state.snapshot}",
+        )
+    return True
+
+
+def _apply(state: ReviewState, fact: Fact) -> list[Reopen]:
+    match fact:
+        case ManifestPublished():
+            return _publish(state, fact)
+        case RetrievalRecorded():
+            _retrieve(state, fact)
+        case DeliveryRecorded():
+            _deliver(state, fact)
+        case AssessmentRecorded():
+            _assess(state, fact)
+        case _:
+            raise TypeError(f"unsupported fact type {type(fact).__name__}")
+    return []
+
+
+def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
+    manifest = fact.manifest
+    units = _index(manifest.units, lambda u: u.ref, ErrorCode.DUPLICATE_UNIT, fact)
+    questions = _index(manifest.questions, lambda q: q.key, ErrorCode.DUPLICATE_QUESTION, fact)
+    documents = _index(manifest.documents, lambda d: d.id, ErrorCode.DUPLICATE_DOCUMENT, fact)
+
+    for unit in manifest.units:
+        identity = (unit.doc, unit.rev)
+        bound = state.unit_identity.setdefault(unit.ref, identity)
+        _require(bound == identity, ErrorCode.REUSED_UNIT, fact, f"{unit.ref} names {bound}")
+        doc = documents.get(unit.doc)
+        _require(
+            doc is not None and doc.rev == unit.rev and doc.state is ParseState.PARSED,
+            ErrorCode.BAD_REVISION,
+            fact,
+            f"{unit.ref} needs parsed {unit.doc}@{unit.rev}",
+        )
+    for question in manifest.questions:
+        _require(set(question.requires) <= units.keys(), ErrorCode.UNKNOWN_UNIT, fact, question.key)
+        _require(
+            set(question.blocked_by) <= documents.keys(),
+            ErrorCode.UNKNOWN_DOCUMENT,
+            fact,
+            question.key,
+        )
+
+    reopened: list[Reopen] = []
+    for key, assessment_id in list(state.current.items()):
+        old, new = state.questions[key], questions.get(key)
+        if new is not None and new.same_definition(old):
+            continue
+        del state.current[key]
+        if new is not None:
+            reopen = _reopen(old, new, assessment_id, fact, state.snapshot)
+            state.reopened[key] = reopen
+            reopened.append(reopen)
+    state.reopened = {k: r for k, r in state.reopened.items() if k in questions}
+
+    state.snapshot = fact.snapshot
+    state.documents, state.units, state.questions = documents, units, questions
+    return reopened
+
+
+def _reopen(
+    old: Question, new: Question, assessment_id: str, fact: Fact, prior_snapshot: str | None
+) -> Reopen:
+    codes: list[ReopenCode] = []
+    if set(old.requires) != set(new.requires):
+        codes.append(ReopenCode.DEPENDENCY_CHANGED)
+    if (old.subject, old.objective) != (new.subject, new.objective):
+        codes.append(ReopenCode.DEFINITION_CHANGED)
+    if set(old.blocked_by) != set(new.blocked_by):
+        codes.append(ReopenCode.NEWLY_BLOCKED)
+    return Reopen(
+        question=new.key,
+        prior_assessment=assessment_id,
+        codes=tuple(codes),
+        seq=fact.seq,
+        from_snapshot=prior_snapshot,
+        to_snapshot=fact.snapshot,
+        removed_units=tuple(r for r in old.requires if r not in new.requires),
+        added_units=tuple(r for r in new.requires if r not in old.requires),
+    )
+
+
+def _retrieve(state: ReviewState, fact: RetrievalRecorded) -> None:
+    _require(set(fact.refs) <= state.units.keys(), ErrorCode.UNKNOWN_UNIT, fact, "retrieved ref")
+    state.retrieved.update(fact.refs)
+
+
+def _deliver(state: ReviewState, fact: DeliveryRecorded) -> None:
+    full, partial = set(fact.full), set(fact.partial)
+    _require(fact.boundary == MODEL_BOUNDARY, ErrorCode.UNSUPPORTED_BOUNDARY, fact, fact.boundary)
+    _require(not full & partial, ErrorCode.AMBIGUOUS_SPANS, fact, "unit both full and partial")
+    _require((full | partial) <= state.units.keys(), ErrorCode.UNKNOWN_UNIT, fact, "delivered ref")
+    state.delivered.update(full)
+    state.deliveries[fact.event_id] = frozenset(full)
+
+
+def _assess(state: ReviewState, fact: AssessmentRecorded) -> None:
+    question = state.questions.get(fact.question)
+    if question is None:
+        raise Rejected(ErrorCode.UNKNOWN_QUESTION, fact.event_id, fact.question)
+    _require(not question.blocked_by, ErrorCode.BLOCKED, fact, f"{question.key} is blocked")
+    _require(
+        fact.assessment_id not in state.assessments,
+        ErrorCode.DUPLICATE_ASSESSMENT,
+        fact,
+        f"{fact.assessment_id} already recorded",
+    )
+    cited = {c.unit for c in fact.evidence}
+    _require(cited == set(question.requires), ErrorCode.INVALID_EVIDENCE, fact, "citations differ")
+    for citation in fact.evidence:
+        _require(
+            citation.unit in state.deliveries.get(citation.delivery, frozenset()),
+            ErrorCode.INVALID_EVIDENCE,
+            fact,
+            f"{citation.unit} was not fully delivered by {citation.delivery}",
+        )
+    state.assessments[fact.assessment_id] = AssessmentRecord(
+        assessment_id=fact.assessment_id,
+        question=question.key,
+        seq=fact.seq,
+        snapshot=fact.snapshot,
+        evidence=fact.evidence,
+    )
+    state.current[question.key] = fact.assessment_id
+    state.reopened.pop(question.key, None)
+
+
+def _index(
+    items: Iterable[T], key: Callable[[T], str], code: ErrorCode, fact: Fact
+) -> dict[str, T]:
+    index: dict[str, T] = {}
+    for item in items:
+        k = key(item)
+        _require(k not in index, code, fact, k)
+        index[k] = item
+    return index
+
+
+def _require(condition: bool, code: ErrorCode, fact: Fact, detail: str) -> None:
+    if not condition:
+        raise Rejected(code, fact.event_id, detail)

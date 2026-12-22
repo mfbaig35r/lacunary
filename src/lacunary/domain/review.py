@@ -1,0 +1,119 @@
+"""What the engine reports about the remaining work: question status, reopen reasons, gaps and the
+next recommended operation (GAP-01..GAP-03, DEP-01)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from lacunary.domain.facts import Citation
+from lacunary.domain.metrics import Coverage
+from lacunary.domain.model import Scope
+
+
+class Status(StrEnum):
+    """Primary status, assigned in this order of precedence. Counts reconcile to the question
+    denominator. `conflict` needs competing dispositions, which the first slice does not accept."""
+
+    BLOCKED = "blocked"
+    CONFLICT = "conflict"
+    CURRENT = "current"
+    STALE = "stale"
+    PARTIAL = "partial"  # some required unit has full delivery, no current answer
+    UNTOUCHED = "untouched"
+
+
+class ReopenCode(StrEnum):
+    DEPENDENCY_CHANGED = "DEPENDENCY_CHANGED"
+    DEFINITION_CHANGED = "DEFINITION_CHANGED"
+    NEWLY_BLOCKED = "NEWLY_BLOCKED"
+
+
+class Operation(StrEnum):
+    REPAIR_SOURCE = "repair_source"  # make a blocking document available
+    DELIVER_UNITS = "deliver_units"  # put exact versioned units in front of the assessor
+    ASSESS = "assess"  # evidence is complete; record a qualifying answer
+
+
+@dataclass(frozen=True, slots=True)
+class Reopen:
+    """Why a previously current answer lost credit, and what changed under it."""
+
+    question: str
+    prior_assessment: str
+    codes: tuple[ReopenCode, ...]
+    seq: int
+    from_snapshot: str | None
+    to_snapshot: str
+    removed_units: tuple[str, ...]
+    added_units: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Gap:
+    id: str
+    snapshot: str
+    seq: int
+    question: str
+    subject: str
+    objective: str
+    status: Status
+    weight: int
+    operation: Operation
+    missing_units: tuple[str, ...]
+    reusable_units: tuple[str, ...]
+    blockers: tuple[str, ...]
+    reopen: Reopen | None
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class Ranked:
+    actionable: tuple[Gap, ...]
+    blocked: tuple[Gap, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class NextAction:
+    """One nonbinding recommendation. The host decides whether to run it (PLN-01)."""
+
+    gap: Gap | None
+    stop_reason: str | None
+    blocked: tuple[Gap, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Summary:
+    scope: Scope | None
+    seq: int
+    snapshot: str | None
+    retrieved: Coverage
+    delivered: Coverage
+    analyzed: Coverage
+    questions: Coverage
+    current: dict[str, str]
+    stale: tuple[str, ...]
+    statuses: dict[str, Status]
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentRecord:
+    """An accepted answer as it stood when recorded. History is never rewritten."""
+
+    assessment_id: str
+    question: str
+    seq: int
+    snapshot: str
+    evidence: tuple[Citation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Explanation:
+    question: str
+    status: Status
+    requires: tuple[str, ...]
+    delivered: tuple[str, ...]
+    blockers: tuple[str, ...]
+    current: AssessmentRecord | None
+    history: tuple[AssessmentRecord, ...]
+    reopen: Reopen | None

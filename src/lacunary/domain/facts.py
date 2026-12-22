@@ -1,0 +1,61 @@
+"""Accepted facts: ordered, validated observations and decisions the engine consumes.
+
+Facts record what was observed, in the order and shape it was observed. The engine interprets
+sequences as sets where the semantics call for it; the fact itself is never normalized away, so an
+exact retry compares equal and a changed retry does not.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from lacunary.domain.model import Manifest, Scope
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Fact:
+    event_id: str
+    seq: int
+    scope: Scope
+    snapshot: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ManifestPublished(Fact):
+    manifest: Manifest
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RetrievalRecorded(Fact):
+    refs: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DeliveryRecorded(Fact):
+    """An acknowledged handoff at a boundary. `full` units arrived complete in this one request;
+    `partial` units were truncated and are kept as diagnostics only (OBS-02)."""
+
+    boundary: str
+    full: tuple[str, ...]
+    partial: tuple[str, ...]
+
+
+class Disposition(StrEnum):
+    PRESENT = "present"
+
+
+@dataclass(frozen=True, slots=True)
+class Citation:
+    """A cited unit and the delivery that put its full text in front of the assessor."""
+
+    unit: str
+    delivery: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AssessmentRecorded(Fact):
+    assessment_id: str
+    question: str
+    disposition: Disposition
+    evidence: tuple[Citation, ...]
