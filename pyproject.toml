@@ -44,6 +44,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/lacunary"]
 
+[tool.hatch.build.targets.sdist]
+# The package and what describes it; the specification, handoff notes, fixtures and test
+# corpus stay in the repository and are not published.
+include = ["/src/lacunary", "/README.md", "/LICENSE", "/CHANGELOG.md", "/SECURITY.md"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
