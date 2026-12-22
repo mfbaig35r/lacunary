@@ -1,6 +1,6 @@
 """Domain types. Independent of transports, persistence and the engine."""
 
-from lacunary.domain.errors import ErrorCode, Rejected
+from lacunary.domain.errors import CATEGORIES, ErrorCategory, ErrorCode, Rejected
 from lacunary.domain.facts import (
     AssessmentRecorded,
     CallEnded,
@@ -57,6 +57,7 @@ from lacunary.domain.review import (
 
 __all__ = [
     "APPLICABILITY_BLOCKER",
+    "CATEGORIES",
     "UNBOUND",
     "Applicability",
     "AssessmentRecord",
@@ -76,6 +77,7 @@ __all__ = [
     "DependencyRule",
     "Disposition",
     "Document",
+    "ErrorCategory",
     "ErrorCode",
     "Exclusion",
     "Expected",

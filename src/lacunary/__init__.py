@@ -32,6 +32,7 @@ from lacunary.sdk import (
     Session,
     configure,
 )
+from lacunary.versions import versions
 
 __version__ = "0.0.1"
 
@@ -58,4 +59,5 @@ __all__ = [
     "Unit",
     "configure",
     "decode_manifest",
+    "versions",
 ]

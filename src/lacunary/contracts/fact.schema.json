@@ -26,6 +26,10 @@
         },
         "payload": {
           "$ref": "#/$defs/manifest"
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
         }
       },
       "required": [
@@ -81,6 +85,10 @@
             "refs"
           ],
           "additionalProperties": false
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
         }
       },
       "required": [
@@ -139,6 +147,10 @@
             "refs"
           ],
           "additionalProperties": false
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
         }
       },
       "required": [
@@ -211,6 +223,10 @@
             "partial"
           ],
           "additionalProperties": false
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
         }
       },
       "required": [
@@ -313,6 +329,10 @@
             "evidence"
           ],
           "additionalProperties": false
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
         }
       },
       "required": [
@@ -385,6 +405,10 @@
             "target"
           ],
           "additionalProperties": false
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
         }
       },
       "required": [
@@ -455,6 +479,10 @@
             "status"
           ],
           "additionalProperties": false
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
         }
       },
       "required": [
@@ -505,6 +533,10 @@
             "reason"
           ],
           "additionalProperties": false
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
         }
       },
       "required": [
@@ -559,6 +591,10 @@
             "proof"
           ],
           "additionalProperties": false
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
         }
       },
       "required": [
@@ -626,6 +662,10 @@
             "stop_reason"
           ],
           "additionalProperties": false
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
         }
       },
       "required": [

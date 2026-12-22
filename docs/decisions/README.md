@@ -20,3 +20,4 @@ Outcomes that change architecture, data handling, scoring or cost (DECIS-01). Pr
 | [0014. Degradation markers in observe mode; identity only from the session](0014-capture-markers-and-trusted-context.md) | Provisional, awaiting owner review |
 | [0015. Engine policy, checkpoints and local store ownership](0015-policy-checkpoints-and-ownership.md) | Accepted |
 | [0016. The fact/1 contract ships with the package; validation is optional](0016-fact-contract.md) | Accepted |
+| [0017. RFC 8785 digests, versioned event families and one runtime dependency](0017-integrity-versions-and-dependencies.md) | Provisional, awaiting owner review |

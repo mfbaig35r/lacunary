@@ -43,6 +43,9 @@ from lacunary.domain.model import (
     Unit,
 )
 
+INTERCHANGE_VERSION = "projection/1"
+"""The reduced fixture format of the companion contract (CAT-02)."""
+
 
 def canonical(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()

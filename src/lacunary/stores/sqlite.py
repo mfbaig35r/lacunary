@@ -8,7 +8,6 @@ file is created readable by its owner only. SQLite does not encrypt it.
 from __future__ import annotations
 
 import getpass
-import hashlib
 import json
 import os
 import sqlite3
@@ -20,14 +19,20 @@ from pathlib import Path
 from typing import Any
 
 from lacunary.domain import Fact, Provenance, Scope
-from lacunary.domain.codec import canonical, decode_fact, encode_fact, encode_scope
-
-GENESIS = "genesis/1"
-INTEGRITY_PROFILE = "lacunary-local/1"
+from lacunary.domain.codec import canonical
+from lacunary.stores.records import (
+    CURRENT_PROFILE,
+    GENESIS,
+    LOCAL_PROFILE,
+    decode_record,
+    encode_record,
+    record_digest,
+)
 
 _SCOPE = "tenant TEXT NOT NULL, matter TEXT NOT NULL, collection TEXT NOT NULL"
 _SCOPE_KEY = "tenant, matter, collection"
 _WHERE = "tenant = ? AND matter = ? AND collection = ?"
+_HEAD = "head, head_digest, projection, integrity"
 _MIGRATIONS = (
     f"""
     CREATE TABLE streams (
@@ -91,7 +96,18 @@ _MIGRATIONS = (
     );
     CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     """,
+    f"""
+    ALTER TABLE streams ADD COLUMN integrity TEXT;
+    UPDATE streams SET integrity = '{LOCAL_PROFILE}';
+    CREATE TRIGGER events_are_append_only_update BEFORE UPDATE ON events
+    BEGIN SELECT RAISE(ABORT, 'accepted events are immutable'); END;
+    CREATE TRIGGER events_are_append_only_delete BEFORE DELETE ON events
+    BEGIN SELECT RAISE(ABORT, 'accepted events cannot be removed'); END;
+    """,
 )
+
+
+STORAGE_SCHEMA = len(_MIGRATIONS)
 
 
 class Busy(RuntimeError):
@@ -133,24 +149,13 @@ class StreamHead:
     head: int
     digest: str
     projection: Any
+    profile: str = CURRENT_PROFILE
 
 
 @dataclass(frozen=True, slots=True)
 class CommandRecord:
     digest: str
     receipt: Any
-
-
-def record_digest(scope: Scope, seq: int, prev_digest: str, body: str) -> str:
-    """Digest of one event record, chained to its predecessor."""
-    envelope = {
-        "profile": INTEGRITY_PROFILE,
-        "scope": encode_scope(scope),
-        "seq": seq,
-        "prev": prev_digest,
-        "fact": json.loads(body),
-    }
-    return hashlib.sha256(canonical(envelope)).hexdigest()
 
 
 class SqliteStore:
@@ -261,9 +266,9 @@ class SqliteStore:
                 raise Busy(str(exc)) from exc
             try:
                 self._conn.execute(
-                    f"INSERT OR IGNORE INTO streams ({_SCOPE_KEY}, head, head_digest)"
-                    " VALUES (?, ?, ?, 0, ?)",
-                    (*_key(scope), GENESIS),
+                    f"INSERT OR IGNORE INTO streams ({_SCOPE_KEY}, head, head_digest, integrity)"
+                    " VALUES (?, ?, ?, 0, ?, ?)",
+                    (*_key(scope), GENESIS, CURRENT_PROFILE),
                 )
                 yield StreamWriter(self._conn, scope)
             except BaseException:
@@ -274,7 +279,8 @@ class SqliteStore:
     def head(self, scope: Scope) -> StreamHead:
         with self._lock:
             row = self._conn.execute(
-                f"SELECT head, head_digest, projection FROM streams WHERE {_WHERE}", _key(scope)
+                f"SELECT head, head_digest, projection, integrity FROM streams WHERE {_WHERE}",
+                _key(scope),
             ).fetchone()
         return _head(row)
 
@@ -321,7 +327,8 @@ class StreamWriter:
 
     def head(self) -> StreamHead:
         row = self._conn.execute(
-            f"SELECT head, head_digest, projection FROM streams WHERE {_WHERE}", _key(self._scope)
+            f"SELECT head, head_digest, projection, integrity FROM streams WHERE {_WHERE}",
+            _key(self._scope),
         ).fetchone()
         return _head(row)
 
@@ -343,8 +350,8 @@ class StreamWriter:
             expected += 1
             if fact.seq != expected:
                 raise ValueError(f"append at {fact.seq}, head is {expected - 1}")
-            body = canonical(encode_fact(fact)).decode()
-            digest = record_digest(self._scope, fact.seq, prev, body)
+            body = encode_record(fact, head.profile)
+            digest = record_digest(self._scope, fact.seq, prev, body, head.profile)
             self._conn.execute(
                 f"INSERT INTO events ({_SCOPE_KEY}, seq, event_id, event_type, body, digest,"
                 " prev_digest, command_key, recorded_at, actor, run_id, producer, role)"
@@ -401,22 +408,24 @@ def _key(scope: Scope) -> tuple[str, str, str]:
     return scope.tenant, scope.matter, scope.collection
 
 
-def _head(row: tuple[int, str, str | None] | None) -> StreamHead:
+def _head(row: tuple[int, str, str | None, str | None] | None) -> StreamHead:
     if row is None:
         return StreamHead(0, GENESIS, None)
-    head, digest, projection = row
-    return StreamHead(head, digest, json.loads(projection) if projection else None)
+    head, digest, projection, profile = row
+    return StreamHead(
+        head, digest, json.loads(projection) if projection else None, profile or LOCAL_PROFILE
+    )
 
 
 def _events(
     conn: sqlite3.Connection, scope: Scope, after: int, upto: int | None
 ) -> list[EventRecord]:
     rows = conn.execute(
-        "SELECT body, digest, prev_digest, command_key, recorded_at FROM events"
+        "SELECT seq, body, digest, prev_digest, command_key, recorded_at FROM events"
         f" WHERE {_WHERE} AND seq > ? AND seq <= ? ORDER BY seq",
         (*_key(scope), after, upto if upto is not None else 2**63 - 1),
     ).fetchall()
     return [
-        EventRecord(decode_fact(json.loads(body)), body, digest, prev, key, at)
-        for body, digest, prev, key, at in rows
+        EventRecord(decode_record(body, seq), body, digest, prev, key, at)
+        for seq, body, digest, prev, key, at in rows
     ]

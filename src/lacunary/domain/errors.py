@@ -33,9 +33,56 @@ class ErrorCode(StrEnum):
     UNKNOWN_DEGRADATION = "UNKNOWN_DEGRADATION"
     BATCH_TOO_LARGE = "BATCH_TOO_LARGE"
     POLICY_MISMATCH = "POLICY_MISMATCH"
+    UNSUPPORTED_EVENT = "UNSUPPORTED_EVENT"
     UNKNOWN_CALL = "UNKNOWN_CALL"
     IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT"
     UNAVAILABLE_POSITION = "UNAVAILABLE_POSITION"
+
+
+class ErrorCategory(StrEnum):
+    """Every rejection falls in exactly one category, so a native engine can promise the same
+    categories without matching message text (RUS-02)."""
+
+    INPUT = "input"  # the fact or command is malformed
+    STREAM = "stream"  # ordering, identity, idempotency, policy or batch bounds
+    REFERENCE = "reference"  # names something unknown, retired, excluded or reused
+    EVIDENCE = "evidence"  # the evidence does not qualify
+    STATE = "state"  # valid, but not against the current snapshot or position
+
+
+CATEGORIES: dict[ErrorCode, ErrorCategory] = {
+    ErrorCode.SCHEMA: ErrorCategory.INPUT,
+    ErrorCode.INVALID_MANIFEST: ErrorCategory.INPUT,
+    ErrorCode.INVALID_SPAN: ErrorCategory.INPUT,
+    ErrorCode.DUPLICATE_DOCUMENT: ErrorCategory.INPUT,
+    ErrorCode.DUPLICATE_UNIT: ErrorCategory.INPUT,
+    ErrorCode.DUPLICATE_QUESTION: ErrorCategory.INPUT,
+    ErrorCode.UNSUPPORTED_EVENT: ErrorCategory.INPUT,
+    ErrorCode.WRONG_SCOPE: ErrorCategory.STREAM,
+    ErrorCode.EVENT_ID_CONFLICT: ErrorCategory.STREAM,
+    ErrorCode.SEQUENCE: ErrorCategory.STREAM,
+    ErrorCode.IDEMPOTENCY_CONFLICT: ErrorCategory.STREAM,
+    ErrorCode.POLICY_MISMATCH: ErrorCategory.STREAM,
+    ErrorCode.BATCH_TOO_LARGE: ErrorCategory.STREAM,
+    ErrorCode.DUPLICATE_ASSESSMENT: ErrorCategory.STREAM,
+    ErrorCode.DUPLICATE_CALL: ErrorCategory.STREAM,
+    ErrorCode.REUSED_UNIT: ErrorCategory.REFERENCE,
+    ErrorCode.BAD_REVISION: ErrorCategory.REFERENCE,
+    ErrorCode.UNKNOWN_UNIT: ErrorCategory.REFERENCE,
+    ErrorCode.UNKNOWN_DOCUMENT: ErrorCategory.REFERENCE,
+    ErrorCode.UNKNOWN_QUESTION: ErrorCategory.REFERENCE,
+    ErrorCode.UNKNOWN_CALL: ErrorCategory.REFERENCE,
+    ErrorCode.UNKNOWN_DEGRADATION: ErrorCategory.REFERENCE,
+    ErrorCode.EXCLUDED_MEMBER: ErrorCategory.REFERENCE,
+    ErrorCode.INVALID_EVIDENCE: ErrorCategory.EVIDENCE,
+    ErrorCode.AMBIGUOUS_SPANS: ErrorCategory.EVIDENCE,
+    ErrorCode.UNSUPPORTED_BOUNDARY: ErrorCategory.EVIDENCE,
+    ErrorCode.BLOCKED: ErrorCategory.EVIDENCE,
+    ErrorCode.STALE_UPSTREAM: ErrorCategory.EVIDENCE,
+    ErrorCode.STALE_SNAPSHOT: ErrorCategory.STATE,
+    ErrorCode.RESERVED_SNAPSHOT: ErrorCategory.STATE,
+    ErrorCode.UNAVAILABLE_POSITION: ErrorCategory.STATE,
+}
 
 
 class Rejected(ValueError):
@@ -44,3 +91,7 @@ class Rejected(ValueError):
         self.code = code
         self.event_id = event_id
         self.detail = detail
+
+    @property
+    def category(self) -> ErrorCategory:
+        return CATEGORIES[self.code]

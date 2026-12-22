@@ -47,6 +47,7 @@ from lacunary.engine import (
 )
 from lacunary.sdk.planning import ManualLoop
 from lacunary.sdk.types import Assessment
+from lacunary.versions import versions
 
 if TYPE_CHECKING:
     from lacunary.sdk.review import Review
@@ -327,12 +328,14 @@ class Session:
 
     def report(self) -> dict[str, Any]:
         ledger = self._review.ledger
-        return build_report(
+        report = build_report(
             self._state(),
             ledger.verify(self.scope),
             policy=ledger.policy,
             generated_at=ledger.now(),
         )
+        report["versions"] = versions()
+        return report
 
     def report_markdown(self) -> str:
         return render_markdown(self.report())

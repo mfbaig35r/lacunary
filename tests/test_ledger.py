@@ -215,12 +215,31 @@ def test_verify_detects_tampering(db: Path, sql: str, problem: str) -> None:
     _load(Ledger(store))
     store.close()
     with sqlite3.connect(db) as raw:
+        # An operator with complete write control can remove the guards; verification still sees it.
+        raw.executescript(
+            "DROP TRIGGER events_are_append_only_update;"
+            " DROP TRIGGER events_are_append_only_delete;"
+        )
         raw.execute(sql)
     store = SqliteStore(db)
     result = Ledger(store).verify(SCOPE)
     assert result.level == "failed"
     assert problem in result.problems[0]
     store.close()
+
+
+@pytest.mark.parametrize(
+    "sql", ["UPDATE events SET body = '{}' WHERE seq = 2", "DELETE FROM events WHERE seq = 9"]
+)
+def test_accepted_events_cannot_be_edited_or_removed(db: Path, sql: str) -> None:
+    store = SqliteStore(db)
+    _load(Ledger(store))
+    store.close()
+    with (
+        sqlite3.connect(db) as raw,
+        pytest.raises(sqlite3.IntegrityError, match=r"immutable|removed"),
+    ):
+        raw.execute(sql)
 
 
 def test_newer_schema_is_refused(db: Path) -> None:

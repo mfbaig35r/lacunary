@@ -13,10 +13,10 @@ from typing import Any
 
 from lacunary.application.projection import projection
 from lacunary.domain import Fact
-from lacunary.domain.codec import decode_fact, encode_fact
+from lacunary.domain.codec import INTERCHANGE_VERSION, decode_fact, encode_fact
 from lacunary.engine import ReviewState
 
-SCHEMA_VERSION = "projection/1"
+SCHEMA_VERSION = INTERCHANGE_VERSION
 
 
 def loads(text: str) -> Any:

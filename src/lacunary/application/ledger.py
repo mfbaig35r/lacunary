@@ -22,7 +22,14 @@ from lacunary.engine import (
     snapshot,
 )
 from lacunary.engine.checkpoint import ENGINE
-from lacunary.stores import GENESIS, Checkpoint, SqliteStore, StreamWriter, record_digest
+from lacunary.stores import (
+    GENESIS,
+    Checkpoint,
+    SqliteStore,
+    StreamWriter,
+    UnsupportedEvent,
+    record_digest,
+)
 
 Clock = Callable[[], datetime]
 
@@ -201,23 +208,29 @@ class Ledger:
         return [r.fact for r in self._store.events(scope, upto=upto)]
 
     def verify(self, scope: Scope) -> Verification:
-        """Check sequence continuity, the digest chain and the stored projection against a full
-        replay. Reports the last position that verified."""
+        """Check sequence continuity, the digest chain under the stream's integrity profile and the
+        stored projection against a full replay. Reports the last position that verified, and
+        stops at the first record this release cannot interpret."""
         problems: list[str] = []
+        head = self._store.head(scope)
+        try:
+            records = self._store.events(scope)
+        except UnsupportedEvent as unsupported:
+            records = self._store.events(scope, upto=unsupported.position)
+            problems.append(unsupported.detail)
         prev, position = GENESIS, 0
-        for record in self._store.events(scope):
+        for record in records:
             seq = record.fact.seq
             if seq != position + 1:
-                problems.append(f"sequence gap before {seq}")
+                problems.insert(0, f"sequence gap before {seq}")
                 break
             if record.prev_digest != prev:
-                problems.append(f"chain broken at {seq}")
+                problems.insert(0, f"chain broken at {seq}")
                 break
-            if record_digest(scope, seq, prev, record.body) != record.digest:
-                problems.append(f"digest mismatch at {seq}")
+            if record_digest(scope, seq, prev, record.body, head.profile) != record.digest:
+                problems.insert(0, f"digest mismatch at {seq}")
                 break
             prev, position = record.digest, seq
-        head = self._store.head(scope)
         if not problems:
             if (head.head, head.digest) != (position, prev):
                 problems.append(f"stream head {head.head} does not match the log at {position}")

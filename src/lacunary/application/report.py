@@ -44,6 +44,7 @@ METHOD = (
 
 
 METRICS_REVISION = "metrics/1"
+REPORT_VERSION = "report/1"
 
 
 def build_report(

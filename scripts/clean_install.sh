@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# T02: build the wheel, install it into a fresh environment without any package index, then run the
+# T02: build the wheel, install it offline (dependencies from the local uv cache only), then run the
 # worked example and the baseline evaluation against the installed package. HTTP proxies point at a closed port so an attempted
 # download fails loudly. This shows the base package installs and runs offline; it is not a network
 # sandbox.
@@ -13,7 +13,7 @@ uv build --wheel --out-dir "$work/dist" "$root" >/dev/null
 offline=(env http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9
          HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 UV_OFFLINE=1)
 "${offline[@]}" uv venv --quiet --python 3.11 "$work/venv"
-"${offline[@]}" uv pip install --quiet --python "$work/venv/bin/python" --no-index "$work"/dist/*.whl
+"${offline[@]}" uv pip install --quiet --offline --python "$work/venv/bin/python" "$work"/dist/*.whl
 
 cd "$work"
 "${offline[@]}" "$work/venv/bin/python" - <<'PY'

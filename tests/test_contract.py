@@ -132,3 +132,13 @@ def test_rejection_reasons_never_repeat_record_content() -> None:
         validate_record(record)
     assert "Clause 14" not in str(rejected.value)
     assert rejected.value.detail == "payload/conclusion: violates type"
+
+
+def test_stored_bodies_validate_with_their_family_version() -> None:
+    import json as _json
+
+    from lacunary.stores import CURRENT_PROFILE
+    from lacunary.stores.records import encode_record
+
+    for event in EVENTS:
+        validate_record(_json.loads(encode_record(decode(event), CURRENT_PROFILE)))
