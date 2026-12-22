@@ -162,11 +162,21 @@ PAYLOADS = {
         },
     ),
     "call.ended": obj(
-        {"call_id": ID, "status": {"enum": ["ok", "error", "cancelled", "unknown"]}},
+        {"call_id": ID, "status": {"enum": ["ok", "error", "cancelled", "abandoned", "unknown"]}},
         {"error_class": nullable(TEXT), "returned": INT, "truncated": BOOL, "cache": TEXT},
     ),
     "capture.degraded": obj({"reason": TEXT}, {"missing": arr(TEXT)}),
     "inventory.refresh_failed": obj({"reason": TEXT}, {"watermark": TEXT}),
+    "run.started": obj(
+        {
+            "run_id": ID,
+            "actor": TEXT,
+            "role": TEXT,
+            "config_digest": TEXT,
+            "versions_digest": TEXT,
+        }
+    ),
+    "run.ended": obj({"run_id": ID, "status": {"enum": ["complete", "error"]}}, {"pending": INT}),
     "capture.reconciled": obj(
         {"degraded": ID, "outcome": {"enum": ["recovered", "lost"]}, "proof": TEXT}
     ),

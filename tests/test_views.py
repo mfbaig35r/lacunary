@@ -72,13 +72,16 @@ def test_permissions_are_rechecked_on_every_operation(review: ly.Review) -> None
 
 
 def test_as_of_views_are_labeled_historical(review: ly.Review) -> None:
+    first = next(
+        f.seq for f in review.ledger.facts(SCOPE) if type(f).__name__ == "ManifestPublished"
+    )
     with review.session(SCOPE, actor="lead", principal=OWNER) as run:
         run.publish(S2, "S2")
-        now, then = run.coverage(), run.coverage(as_of=1)
-        report = run.report(as_of=1)
+        now, then = run.coverage(), run.coverage(as_of=first)
+        report = run.report(as_of=first)
     assert now.snapshot == "S2" and then.snapshot == "S1"
     assert then.current == {}
-    assert report["labels"][0] == "historical view as of sequence 1"
+    assert report["labels"][0] == f"historical view as of sequence {first}"
 
 
 def test_run_only_coverage_separates_inherited_answers(review: ly.Review) -> None:

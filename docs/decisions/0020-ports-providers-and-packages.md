@@ -1,7 +1,7 @@
 # 0020. Ports with conformance checks, paged staging and verifiable packages
 
 - Status: Accepted
-- Effective: 0.0.1 (this change)
+- Effective: 0.0.1 (f00c0ee)
 - Requirements: EXT-02, EXT-03, EXT-04, INV-04, CAT-03, T03, T16
 
 ## Decision

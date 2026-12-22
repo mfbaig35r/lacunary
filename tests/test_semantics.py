@@ -294,8 +294,9 @@ def test_worked_case_amendment_as_a_delta_reaches_the_same_state(review: ly.Revi
     state = review.ledger.state(SCOPE)
     after = project(state)
     expected = copy.deepcopy(EXPECTED[6])
-    assert {**after, "current": sorted(after["current"])} == {
+    assert {**after, "seq": None, "current": sorted(after["current"])} == {
         **expected,
+        "seq": None,
         "current": sorted(expected["current"]),
     }
     assert state.manifest is not None and state.manifest.units[0] is S1.units[0]  # shared

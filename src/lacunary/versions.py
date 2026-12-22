@@ -7,11 +7,22 @@ engines and policies, replay stops at event families it does not understand.
 
 from __future__ import annotations
 
+from functools import cache
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 
+@cache
+def _versions() -> tuple[tuple[str, Any], ...]:
+    return tuple(_collect().items())
+
+
 def versions() -> dict[str, Any]:
+    """Computed once per process; the parts cannot change while it runs."""
+    return dict(_versions())
+
+
+def _collect() -> dict[str, Any]:
     from lacunary.application.report import METRICS_REVISION, REPORT_VERSION
     from lacunary.domain.codec import INTERCHANGE_VERSION
     from lacunary.engine.checkpoint import ENGINE, FORMAT

@@ -139,12 +139,14 @@ def test_t16_a_missing_manifest_blob_stops_at_the_last_valid_position(
     _worked_case(review)
     with review.session(SCOPE, actor="a") as run:
         directory = run.export_package(tmp_path / "package")
-    second_manifest = json.loads((directory / "events.jsonl").read_text().splitlines()[6])
-    digest = second_manifest["body"]["payload"]["blob"].removeprefix("sha256:")
+    rows = [json.loads(line) for line in (directory / "events.jsonl").read_text().splitlines()]
+    manifests = [r for r in rows if r["body"]["event_type"] == "manifest.published"]
+    digest = manifests[1]["body"]["payload"]["blob"].removeprefix("sha256:")
     (directory / "blobs" / f"{digest}.json").unlink()
     with pytest.raises(PackageIncomplete) as stopped:
         read_package(directory)
-    assert (stopped.value.code, stopped.value.position) == (ErrorCode.MISSING_INPUT, 6)
+    assert stopped.value.code is ErrorCode.MISSING_INPUT
+    assert stopped.value.position == manifests[1]["seq"] - 1
 
 
 def test_a_tampered_package_record_is_refused(review: ly.Review, tmp_path: Path) -> None:
@@ -152,11 +154,12 @@ def test_a_tampered_package_record_is_refused(review: ly.Review, tmp_path: Path)
     with review.session(SCOPE, actor="a") as run:
         directory = run.export_package(tmp_path / "package")
     lines = (directory / "events.jsonl").read_text().splitlines()
-    lines[1] = lines[1].replace('"U1"', '"U2"', 1)
+    target = next(i for i, line in enumerate(lines) if '"retrieval.recorded"' in line)
+    lines[target] = lines[target].replace('"U1"', '"U2"', 1)
     (directory / "events.jsonl").write_text("\n".join(lines) + "\n")
     with pytest.raises(PackageIncomplete, match="does not match its digest") as stopped:
         read_package(directory)
-    assert stopped.value.position == 1
+    assert stopped.value.position == target
 
 
 def test_exports_need_an_explicit_empty_directory(review: ly.Review, tmp_path: Path) -> None:
@@ -203,8 +206,10 @@ def test_an_executor_acts_on_the_gap_it_is_given() -> None:
     with handle.session(SCOPE, actor="a") as run:
         run.publish(S1, "S1")
         gap = run.next_action().gap
+        position = handle.ledger.state(SCOPE).head
         assert gap is not None and run.execute(gap) == "delivered"
-    assert seen == [("K2", 1)] and handle.capabilities(SCOPE).execution
+    assert seen == [("K2", position)]
+    assert handle.capabilities(SCOPE).execution
     handle.close()
 
 

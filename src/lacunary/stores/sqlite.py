@@ -104,6 +104,10 @@ _MIGRATIONS = (
     CREATE TRIGGER events_are_append_only_delete BEFORE DELETE ON events
     BEGIN SELECT RAISE(ABORT, 'accepted events cannot be removed'); END;
     """,
+    """
+    ALTER TABLE events ADD COLUMN trace_id TEXT;
+    ALTER TABLE events ADD COLUMN span_id TEXT;
+    """,
 )
 
 
@@ -368,8 +372,8 @@ class StreamWriter:
             digest = record_digest(self._scope, fact.seq, prev, body, head.profile)
             self._conn.execute(
                 f"INSERT INTO events ({_SCOPE_KEY}, seq, event_id, event_type, body, digest,"
-                " prev_digest, command_key, recorded_at, actor, run_id, producer, role)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " prev_digest, command_key, recorded_at, actor, run_id, producer, role,"
+                " trace_id, span_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     *_key(self._scope),
                     fact.seq,
@@ -384,6 +388,8 @@ class StreamWriter:
                     provenance.run_id,
                     provenance.producer,
                     provenance.role,
+                    provenance.trace_id,
+                    provenance.span_id,
                 ),
             )
             prev = digest

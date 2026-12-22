@@ -29,6 +29,8 @@ from lacunary.domain import (
     Reopen,
     ReopenCode,
     RetrievalRecorded,
+    RunEnded,
+    RunStarted,
     SelectionRecorded,
     Transition,
 )
@@ -115,7 +117,9 @@ def _admit(state: ReviewState, fact: Fact) -> bool:
         | CaptureDegraded
         | CaptureReconciled
         | PlanRecorded
-        | InventoryRefreshFailed,
+        | InventoryRefreshFailed
+        | RunStarted
+        | RunEnded,
     ):
         pass  # markers stay with the snapshot they began under, even after it retires
     elif isinstance(fact, ManifestPublished | ManifestRevised):
@@ -182,6 +186,11 @@ def _apply(state: ReviewState, fact: Fact, policy: Policy) -> list[Reopen]:
             state.last_plan = fact
         case InventoryRefreshFailed():
             state.stale_inventory = fact
+        case RunStarted():
+            state.open_runs[fact.run_id] = fact
+        case RunEnded():
+            _require(fact.run_id in state.open_runs, ErrorCode.UNKNOWN_RUN, fact, fact.run_id)
+            del state.open_runs[fact.run_id]
         case CaptureReconciled():
             _require(
                 fact.degraded in state.degraded,
@@ -680,6 +689,8 @@ _KINDS: dict[type[Fact], str] = {
     CaptureReconciled: "capture_reconciled",
     PlanRecorded: "plans",
     InventoryRefreshFailed: "inventory_refresh_failures",
+    RunStarted: "runs_started",
+    RunEnded: "runs_ended",
     DeliveryRecorded: "deliveries",
     AssessmentRecorded: "assessments",
     ManifestRevised: "manifests",

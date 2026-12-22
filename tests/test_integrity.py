@@ -158,5 +158,7 @@ def test_session_reports_carry_versions() -> None:
     review = ly.configure("sqlite:///:memory:")
     with review.session(SCOPE, actor="a") as run:
         run.publish(ly.decode_manifest(EVENTS[0]["payload"]), "S1")
-        assert run.report()["versions"]["storage_schema"] == 4
+        from lacunary.stores.sqlite import STORAGE_SCHEMA
+
+        assert run.report()["versions"]["storage_schema"] == STORAGE_SCHEMA
     review.close()

@@ -21,6 +21,8 @@ from lacunary.domain.facts import (
     PlanRecorded,
     Provenance,
     RetrievalRecorded,
+    RunEnded,
+    RunStarted,
     SelectionRecorded,
 )
 from lacunary.domain.metrics import Coverage, Ratio
@@ -116,6 +118,8 @@ __all__ = [
     "Reopen",
     "ReopenCode",
     "RetrievalRecorded",
+    "RunEnded",
+    "RunStarted",
     "RunView",
     "Scope",
     "Score",

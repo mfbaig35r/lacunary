@@ -24,3 +24,4 @@ Outcomes that change architecture, data handling, scoring or cost (DECIS-01). Pr
 | [0018. Absence certificates, conflicts and the impact bound](0018-absence-conflict-and-impact.md) | Provisional, awaiting owner review |
 | [0019. Owner-default authorization, authorized subsets and signed cursors](0019-views-authorization-and-paging.md) | Provisional, awaiting owner review |
 | [0020. Ports with conformance checks, paged staging and verifiable packages](0020-ports-providers-and-packages.md) | Accepted |
+| [0021. Call markers in both modes, run markers, tokens and the Pydantic AI adapter](0021-capture-depth.md) | Provisional, awaiting owner review |

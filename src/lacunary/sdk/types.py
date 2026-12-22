@@ -89,6 +89,13 @@ class Health:
     unknown_receipts: int = 0
     unresolved_chunks: int = 0
     cache_hits: int = 0
+    nested_deduplicated: int = 0
+    truncated_captures: int = 0
+    duplicate_instrumentation: int = 0
+    pending_at_exit: int = 0
+    capture_unknown: bool = False
+    """True when capture problems sit in host markers outside the ledger: rely on nothing until
+    `Review.reconcile_host_markers` has moved them in."""
     last_problem: str | None = None
     problems: tuple[str, ...] = field(default=(), repr=False)
 

@@ -12,15 +12,20 @@ recorded, never runs. A crash between dispatch and the end marker leaves an unre
 
 from __future__ import annotations
 
-import asyncio
-import functools
-import inspect
+import base64
+import hashlib
+import hmac
+import json
 import logging
+import os
+import statistics
 import uuid
+from collections import deque
 from collections.abc import Callable, Sequence
-from contextvars import ContextVar, Token
-from dataclasses import dataclass, replace
-from datetime import datetime
+from contextvars import ContextVar
+from dataclasses import replace
+from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, ParamSpec, TypeVar
 
 from lacunary.application import (
@@ -29,20 +34,21 @@ from lacunary.application import (
     Executor,
     Ledger,
     OwnerAuthorizer,
+    TelemetrySink,
 )
 from lacunary.application.ledger import utc_now
 from lacunary.domain import (
-    CallStatus,
+    CaptureDegraded,
     Completeness,
-    DeliveryRecorded,
     Fact,
+    Provenance,
     Rejected,
-    RetrievalRecorded,
     Scope,
-    SelectionRecorded,
     Span,
 )
-from lacunary.sdk.session import Session, SessionContext
+from lacunary.domain.codec import canonical, encode_scope
+from lacunary.sdk.capture import CaptureMixin, Details, Frame
+from lacunary.sdk.session import PRODUCER, Session, SessionContext
 from lacunary.sdk.types import (
     Assessment,
     Call,
@@ -62,6 +68,11 @@ log = logging.getLogger("lacunary")
 log.addHandler(logging.NullHandler())  # the host decides where capture warnings go
 
 SQLITE = "sqlite:///"
+DEFAULT_MAX_ITEMS = 256
+
+
+class ContextError(PermissionError):
+    """A context token was forged, expired or presented in the wrong scope (DEC-01)."""
 
 
 def configure(
@@ -74,17 +85,24 @@ def configure(
     authorizer: Authorizer | None = None,
     executor: Executor | None = None,
     validators: Sequence[AssessmentValidator] = (),
+    telemetry: TelemetrySink | None = None,
+    max_items: int = DEFAULT_MAX_ITEMS,
+    host_markers: str | Path | None = None,
 ) -> Review:
     """Open an independent review handle. Nothing is patched globally. Without an authorizer,
-    only the store's owner may act (deny by default)."""
+    only the store's owner may act (deny by default). For a file store, capture problems the
+    ledger cannot take are written beside it in `<path>.capture-markers.jsonl`."""
     if not store.startswith(SQLITE):
         raise ValueError(
             f"unsupported store {store!r}. The local profile supports sqlite:///<path> "
             "(sqlite:///:memory: for tests); shared stores arrive with the service profile."
         )
+    if max_items < 1:
+        raise ValueError("max_items must be at least 1")
     path = store[len(SQLITE) :] or ":memory:"
     ledger = Ledger(SqliteStore(path), clock)
-    return Review(
+    markers = host_markers or (None if path == ":memory:" else f"{path}.capture-markers.jsonl")
+    review = Review(
         ledger,
         Mode(mode),
         on_health,
@@ -92,10 +110,26 @@ def configure(
         authorizer or OwnerAuthorizer(ledger.owner),
         executor,
         validators,
+        telemetry=telemetry,
+        max_items=max_items,
+        host_markers=Path(markers) if markers else None,
     )
+    review.config_digest = _digest(
+        {
+            "store": "sqlite-memory" if path == ":memory:" else "sqlite-file",
+            "mode": str(review.mode),
+            "policy": ledger.policy.revision,
+            "authorizer": type(review.authorizer).__name__,
+            "executor": type(executor).__name__ if executor else None,
+            "validators": [type(v).__name__ for v in validators],
+            "telemetry": type(telemetry).__name__ if telemetry else None,
+            "max_items": max_items,
+        }
+    )
+    return review
 
 
-class Review:
+class Review(CaptureMixin):
     def __init__(
         self,
         ledger: Ledger,
@@ -105,20 +139,39 @@ class Review:
         authorizer: Authorizer | None = None,
         executor: Executor | None = None,
         validators: Sequence[AssessmentValidator] = (),
+        *,
+        telemetry: TelemetrySink | None = None,
+        max_items: int = DEFAULT_MAX_ITEMS,
+        host_markers: Path | None = None,
     ) -> None:
         self.ledger = ledger
+        self.mode = mode
+        self.ids = ids
         self.authorizer = authorizer or OwnerAuthorizer(ledger.owner)
         self.executor = executor
         self.validators = tuple(validators)
-        self._operations: set[str] = set()
-        self.mode = mode
-        self.ids = ids
+        self.telemetry = telemetry
+        self.max_items = max_items
+        self.host_markers = host_markers
+        self.config_digest = _digest({"mode": str(mode)})
         self._on_health = on_health
         self._health = Health()
+        self._operations: set[str] = set()
+        self._latencies: deque[float] = deque(maxlen=1000)
         self._current: ContextVar[Session | None] = ContextVar(
             f"lacunary.session.{id(self)}", default=None
         )
-        self._call: ContextVar[str | None] = ContextVar(f"lacunary.call.{id(self)}", default=None)
+        self._frame: ContextVar[Frame | None] = ContextVar(
+            f"lacunary.frame.{id(self)}", default=None
+        )
+        self._attempt: ContextVar[tuple[str, int] | None] = ContextVar(
+            f"lacunary.attempt.{id(self)}", default=None
+        )
+        self._remote: ContextVar[tuple[str | None, str | None]] = ContextVar(
+            f"lacunary.remote.{id(self)}", default=(None, None)
+        )
+        if self.pending_host_markers():
+            self._health = replace(self._health, capture_unknown=True)
 
     @property
     def health(self) -> Health:
@@ -146,6 +199,31 @@ class Review:
             ),
         )
 
+    def attach(self, token: str, scope: Scope | None = None) -> SessionContext:
+        """Continue a session in another task, thread or process from `Session.token()`. The
+        token must be genuine, unexpired and, if `scope` is given, for that scope. Calls made
+        here keep their parent and root links to the issuing call."""
+        payload = self._open_token(token)
+        issued_scope = Scope(**payload["scope"])
+        if scope is not None and scope != issued_scope:
+            raise ContextError("the context token was issued for another scope")
+        remote = (payload.get("parent"), payload.get("root"))
+
+        def factory() -> Session:
+            session = Session(
+                self,
+                issued_scope,
+                payload["actor"],
+                payload["run_id"],
+                payload["role"],
+                payload["principal"],
+                owns_run=False,
+            )
+            session._remote = remote
+            return session
+
+        return SessionContext(self, factory)
+
     def current(self) -> Session | None:
         return self._current.get()
 
@@ -169,6 +247,88 @@ class Review:
             notes.append("no executor: next actions are recommendations only")
         return replace(caps, notes=tuple(notes))
 
+    def health_report(self, scope: Scope) -> dict[str, Any]:
+        """Recorder health (OPS-01). The capture counters live in this process, so they are
+        reported even when the event store cannot be read."""
+        h = self._health
+        latencies = sorted(self._latencies)
+        report: dict[str, Any] = {
+            "capture": {
+                "accepted": h.accepted,
+                "deduplicated": h.deduplicated,
+                "rejected": h.rejected,
+                "dropped": h.failed,
+                "no_session": h.no_session,
+                "unknown_receipts": h.unknown_receipts,
+                "unresolved_chunks": h.unresolved_chunks,
+                "cache_hits": h.cache_hits,
+                "nested_deduplicated": h.nested_deduplicated,
+                "truncated_captures": h.truncated_captures,
+                "duplicate_instrumentation": h.duplicate_instrumentation,
+                "pending_at_exit": h.pending_at_exit,
+                "host_markers": len(self.pending_host_markers()),
+                "latency_ms": {
+                    "p50": round(statistics.median(latencies), 3) if latencies else None,
+                    "max": round(latencies[-1], 3) if latencies else None,
+                    "samples": len(latencies),
+                },
+            },
+            "capture_health": "unknown" if h.capture_unknown else "ok",
+        }
+        try:
+            state = self.ledger.state(scope)
+            stored = self.ledger.store.head(scope).projection
+            verification = self.ledger.verify(scope)
+            rejections = self.ledger.store.rejections(scope)
+        except Exception as exc:
+            report["ledger"] = f"unavailable: {type(exc).__name__}"
+            report["capture_health"] = "unknown"
+            return report
+        report["ledger"] = {
+            "unconfirmed_deliveries": len(state.claimed),
+            "unknown_mappings": state.unmapped_spans,
+            "stale_snapshot_rejections": sum(
+                1 for r in rejections if r["code"] == "STALE_SNAPSHOT"
+            ),
+            "unresolved_intents": len(state.open_calls),
+            "open_degradations": len(state.degraded),
+            "incomplete_runs": len(state.open_runs),
+            "projection_lag": state.head - (stored["seq"] if stored else 0),
+            "replay_errors": list(verification.problems),
+            "backlog_age_ms": 0,  # local commits are synchronous: nothing waits in a queue
+        }
+        if state.degraded and report["capture_health"] == "ok":
+            report["capture_health"] = "degraded"
+        return report
+
+    def pending_host_markers(self) -> list[dict[str, Any]]:
+        if self.host_markers is None or not self.host_markers.exists():
+            return []
+        lines = self.host_markers.read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines if line.strip()]
+
+    def reconcile_host_markers(self) -> int:
+        """Move capture problems recorded outside the ledger into it as degradation markers, then
+        clear the file. Returns how many were moved."""
+        markers = self.pending_host_markers()
+        for marker in markers:
+            scope = Scope(**marker["scope"])
+            snapshot = self.ledger.state(scope).snapshot or ":unbound"
+            fact = CaptureDegraded(
+                event_id=self.ids("event"),
+                scope=scope,
+                snapshot=snapshot,
+                reason=f"recovered host marker: {marker['reason']}"[:2000],
+                missing=(f"call {marker['call']}",),
+            )
+            self.ledger.submit(
+                scope, self.ids("command"), [fact], Provenance(producer=f"{PRODUCER}.host-markers")
+            )
+        if self.host_markers is not None and self.host_markers.exists():
+            self.host_markers.write_text("", encoding="utf-8")
+        self._health = replace(self._health, capture_unknown=False)
+        return len(markers)
+
     def retrieve(
         self,
         *,
@@ -180,9 +340,11 @@ class Review:
         cache: Callable[[Any], str | None] | None = None,
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
         """Record what a retrieval returned to its caller. Give exactly one selector: unit
-        `refs`, verbatim `spans`, or host `chunks` resolved through `chunk_map`. `params`, if
-        given, receives the call's arguments and returns a sanitized reference to them. `cache`
-        returns the cache version when the result came from a cache."""
+        `refs`, verbatim `spans`, or host `chunks` resolved through `chunk_map` (see
+        `lacunary.attr` and `lacunary.key` for selecting by attribute or key). `params`, if given,
+        receives the call's arguments and returns a sanitized reference to them. `cache` returns
+        the cache version when the result came from a cache. Generator functions are recorded
+        lazily as the caller consumes them."""
         select = self._selector("retrieve", refs, spans, chunks, chunk_map)
 
         def observe(session: Session, call: Call) -> list[Fact]:
@@ -191,7 +353,7 @@ class Review:
                 self._count(cache_hits=1)
             return [session.retrieval(*select(call.response), cache=hit)]
 
-        return self._decorator("retrieve", observe, _Details(params))
+        return self._decorator("retrieve", observe, Details(params))
 
     def select(
         self,
@@ -209,7 +371,7 @@ class Review:
         def observe(session: Session, call: Call) -> list[Fact]:
             return [session.selection(*choose(call.response), stage=stage)]
 
-        return self._decorator("select", observe, _Details(params))
+        return self._decorator("select", observe, Details(params))
 
     def submit(
         self,
@@ -243,7 +405,7 @@ class Review:
                 )
             ]
 
-        return self._decorator("submit", observe, _Details(params, model))
+        return self._decorator("submit", observe, Details(params, model))
 
     def analyze(
         self,
@@ -264,7 +426,7 @@ class Review:
                 session.answer(answer, model=answer.model or model, prompt=answer.prompt or prompt)
             ]
 
-        return self._decorator("analyze", observe, _Details(params, model))
+        return self._decorator("analyze", observe, Details(params, model))
 
     def close(self) -> None:
         self.ledger.close()
@@ -300,148 +462,64 @@ class Review:
             self._signal("UNRESOLVED_CHUNK", f"{chunk_id}: {reason}")
         return list(mapping.spans)
 
-    def _decorator(
-        self, operation: str, observe: Observer, details: _Details
-    ) -> Callable[[Callable[P, R]], Callable[P, R]]:
-        self._operations.add(operation)
+    def _token(self, payload: dict[str, Any]) -> str:
+        body = base64.urlsafe_b64encode(canonical(payload)).decode().rstrip("=")
+        tag = hmac.new(self.ledger.secret("context"), body.encode(), hashlib.sha256).hexdigest()
+        return f"{body}.{tag}"
 
-        def decorate(fn: Callable[P, R]) -> Callable[P, R]:
-            if inspect.iscoroutinefunction(fn):
-
-                @functools.wraps(fn)
-                async def async_wrapper(*args: P.args, **kwargs: P.kwargs) -> Any:
-                    frame = self._begin(operation, fn, details, args, kwargs)
-                    try:
-                        response = await fn(*args, **kwargs)
-                    except BaseException as exc:
-                        self._fail(frame, exc)
-                        raise
-                    finally:
-                        self._release(frame)
-                    self._finish(frame, observe, args, kwargs, response)
-                    return response
-
-                return async_wrapper  # type: ignore[return-value]
-
-            @functools.wraps(fn)
-            def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-                frame = self._begin(operation, fn, details, args, kwargs)
-                try:
-                    response = fn(*args, **kwargs)
-                except BaseException as exc:
-                    self._fail(frame, exc)
-                    raise
-                finally:
-                    self._release(frame)
-                self._finish(frame, observe, args, kwargs, response)
-                return response
-
-            return wrapper
-
-        return decorate
-
-    def _begin(
-        self,
-        operation: str,
-        fn: Callable[..., Any],
-        details: _Details,
-        args: tuple[Any, ...],
-        kwargs: dict[str, Any],
-    ) -> _Frame | None:
-        """Before dispatch. Controlled mode needs a session and a durable intent, or the host
-        function never runs."""
-        session = self._current.get()
-        if session is None:
-            if self.mode is Mode.CONTROLLED:
-                raise CaptureError("NO_SESSION", f"{fn.__qualname__} called outside a session")
-            self._count(no_session=1)
-            log.debug("lacunary: %s called outside a session; not recorded", fn.__qualname__)
-            return None
-        call_id = self.ids("call")
-        controlled = self.mode is Mode.CONTROLLED
-        if controlled:
-            try:
-                parameters = details.params(*args, **kwargs) if details.params else None
-                intent = session.call_started(
-                    call_id,
-                    operation,
-                    fn.__qualname__,
-                    self._call.get(),
-                    parameters=parameters,
-                    model=details.model,
-                )
-                session.record(intent)
-            except Exception as exc:
-                self._problem(exc)
-                raise CaptureError("INTENT_NOT_RECORDED", str(exc)) from exc
-        return _Frame(session, call_id, controlled, self._call.set(call_id))
-
-    def _release(self, frame: _Frame | None) -> None:
-        if frame is not None:
-            self._call.reset(frame.token)
-
-    def _fail(self, frame: _Frame | None, exc: BaseException) -> None:
-        """The host raised. Record the end of a controlled call; never mask the host's error."""
-        if frame is None or not frame.controlled:
-            return
-        status = CallStatus.CANCELLED if _is_cancellation(exc) else CallStatus.ERROR
+    def _open_token(self, token: str) -> dict[str, Any]:
         try:
-            frame.session.record(
-                frame.session.call_ended(frame.call_id, status, type(exc).__name__)
+            body, tag = token.rsplit(".", 1)
+            expected = hmac.new(
+                self.ledger.secret("context"), body.encode(), hashlib.sha256
+            ).hexdigest()
+            if not hmac.compare_digest(tag, expected):
+                raise ValueError("signature")
+            payload: dict[str, Any] = json.loads(
+                base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
             )
-        except Exception as recording:
-            self._problem(recording)
+        except ValueError as exc:
+            raise ContextError("the context token is not genuine") from exc
+        if datetime.fromisoformat(payload["expires"]) <= datetime.fromisoformat(self.ledger.now()):
+            raise ContextError("the context token has expired")
+        return payload
 
-    def _finish(
-        self,
-        frame: _Frame | None,
-        observe: Observer,
-        args: tuple[Any, ...],
-        kwargs: dict[str, Any],
-        response: Any,
-    ) -> None:
-        """After a successful dispatch: commit the observations, and in controlled mode the end
-        marker with them, as one atomic command."""
-        if frame is None:
+    def _issue(self, session: Session, ttl: timedelta) -> str:
+        frame = self._frame.get()
+        remote_parent, remote_root = session._remote
+        parent = frame.call_id if frame else remote_parent
+        root = (frame.intent.root or frame.call_id) if frame else (remote_root or remote_parent)
+        expires = datetime.fromisoformat(self.ledger.now()) + ttl
+        return self._token(
+            {
+                "scope": encode_scope(session.scope),
+                "actor": session.actor,
+                "role": session.role,
+                "principal": session.principal,
+                "run_id": session.run_id,
+                "parent": parent,
+                "root": root,
+                "expires": expires.isoformat(),
+            }
+        )
+
+    def _host_marker(self, session: Session, call_id: str, reason: str) -> None:
+        """The ledger could not take even a degradation marker: leave a durable marker on the
+        host, and report capture health as unknown until it is reconciled (TXN-03)."""
+        self._health = replace(self._health, capture_unknown=True)
+        if self.host_markers is None:
             return
-        session = frame.session
-        call = Call(call_id=frame.call_id, args=args, kwargs=kwargs, response=response)
-        try:
-            facts = observe(session, call)
-            if frame.controlled:
-                returned, truncated = _outcome(facts)
-                facts.append(
-                    session.call_ended(
-                        frame.call_id, CallStatus.OK, returned=returned, truncated=truncated
-                    )
-                )
-            if facts:
-                session.record(*facts)
-        except Exception as exc:
-            code = self._problem(exc)
-            if frame.controlled:
-                self._close_unknown(frame, exc)
-                raise CaptureError(code, str(exc)) from exc
-            self._mark_degraded(session, frame.call_id, code, exc)
-
-    def _mark_degraded(self, session: Session, call_id: str, code: str, exc: Exception) -> None:
-        """Observe mode carried on without a record. Leave a durable marker saying so, for
-        reconciliation; if the ledger cannot take even that, the health signal is all there is."""
-        detail = exc.detail if isinstance(exc, Rejected) else type(exc).__name__
-        try:
-            session.record(session.capture_degraded(f"{code}: {detail}", (f"call {call_id}",)))
-        except Exception as recording:
-            self._problem(recording)
-
-    def _close_unknown(self, frame: _Frame, exc: Exception) -> None:
-        """The call ran but its evidence could not be recorded: close the intent as unknown so
-        it earns nothing. If even that fails, the intent stays visibly unresolved."""
-        try:
-            frame.session.record(
-                frame.session.call_ended(frame.call_id, CallStatus.UNKNOWN, type(exc).__name__)
-            )
-        except Exception as recording:
-            self._problem(recording)
+        line = json.dumps(
+            {
+                "scope": encode_scope(session.scope),
+                "call": call_id,
+                "reason": reason,
+                "at": self.ledger.now(),
+            }
+        )
+        fd = os.open(self.host_markers, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
 
     def _problem(self, exc: Exception) -> str:
         if isinstance(exc, Rejected):
@@ -456,52 +534,35 @@ class Review:
     def _count(self, **deltas: int) -> None:
         h = self._health
         self._health = replace(h, **{k: getattr(h, k) + v for k, v in deltas.items()})
+        if self.telemetry is not None:
+            for name, value in deltas.items():
+                try:
+                    self.telemetry.metric(
+                        f"lacunary.capture.{name}", value, {"mode": str(self.mode)}
+                    )
+                except Exception:  # telemetry must never break capture
+                    log.debug("telemetry metric failed", exc_info=True)
 
     def _signal(self, code: str, detail: str) -> None:
         h = self._health
         problem = f"{code}: {detail}"
         self._health = replace(h, last_problem=problem, problems=(*h.problems[-99:], problem))
         log.warning("lacunary capture problem: %s", problem)
+        if self.telemetry is not None:
+            try:
+                self.telemetry.diagnostic("capture.problem", {"code": code, "detail": detail})
+            except Exception:
+                log.debug("telemetry diagnostic failed", exc_info=True)
         if self._on_health is not None:
             self._on_health(code, detail)
 
 
-Observer = Callable[[Session, Call], list[Fact]]
-
-
-@dataclass(frozen=True, slots=True)
-class _Details:
-    params: Callable[..., str] | None = None
-    model: str | None = None
-
-
-def _outcome(facts: list[Fact]) -> tuple[int | None, bool]:
-    """How many references a call returned or delivered, and whether any were truncated."""
-    if not facts:
-        return None, False
-    returned, truncated = 0, False
-    for fact in facts:
-        if isinstance(fact, RetrievalRecorded | SelectionRecorded):
-            returned += len(fact.refs) + len(fact.spans)
-        elif isinstance(fact, DeliveryRecorded):
-            returned += len(fact.full) + len(fact.partial) + len(fact.spans)
-            truncated = truncated or bool(fact.partial)
-        else:
-            return None, False
-    return returned, truncated
-
-
-@dataclass(frozen=True, slots=True)
-class _Frame:
-    session: Session
-    call_id: str
-    controlled: bool
-    token: Token[str | None]
-
-
-def _is_cancellation(exc: BaseException) -> bool:
-    return isinstance(exc, asyncio.CancelledError | KeyboardInterrupt | GeneratorExit)
+def _digest(value: Any) -> str:
+    return hashlib.sha256(canonical(value)).hexdigest()
 
 
 def _random_id(kind: str) -> str:
     return uuid.uuid4().hex
+
+
+__all__ = ["CaptureError", "ContextError", "Review", "configure"]

@@ -14,7 +14,16 @@ from typing import Any
 import pytest
 
 import lacunary as ly
-from lacunary.domain import AssessmentRecorded, ErrorCode, Rejected, Status
+from lacunary.domain import (
+    AssessmentRecorded,
+    CallEnded,
+    CallStarted,
+    ErrorCode,
+    Rejected,
+    RunEnded,
+    RunStarted,
+    Status,
+)
 from lacunary.engine import summarize
 from lacunary.stores import SqliteStore
 from lacunary.stores.sqlite import _MIGRATIONS
@@ -27,7 +36,15 @@ S2 = ly.decode_manifest(EVENTS[6]["payload"])
 
 def counter_ids() -> Callable[[str], str]:
     counts: Counter[str] = Counter()
-    prefix = {"event": "E", "assessment": "A", "command": "C", "run": "R", "call": "X"}
+    prefix = {
+        "event": "E",
+        "assessment": "A",
+        "command": "C",
+        "run": "R",
+        "call": "X",
+        "marker": "N",
+        "logical": "L",
+    }
 
     def ids(kind: str) -> str:
         counts[kind] += 1
@@ -36,12 +53,21 @@ def counter_ids() -> Callable[[str], str]:
     return ids
 
 
+MARKERS = (CallStarted, CallEnded, RunStarted, RunEnded)
+
+
 def _without_session_context(facts: list[Any]) -> list[Any]:
-    """The SDK stamps answers with the session's actor, role and run, which the fixture omits."""
+    """What the fixture records, from what the SDK records: run and call markers set aside,
+    positions ignored, and the session's actor, role and run cleared from answers."""
+    kept = [replace(f, seq=0) for f in facts if not isinstance(f, MARKERS)]
     return [
         replace(f, actor=None, role=None, run_id=None) if isinstance(f, AssessmentRecorded) else f
-        for f in facts
+        for f in kept
     ]
+
+
+def _fixture() -> list[Any]:
+    return [replace(decode(e), seq=0) for e in EVENTS]
 
 
 @dataclass
@@ -98,8 +124,8 @@ def test_decorated_pipeline_records_exactly_the_fixture(review: ly.Review) -> No
             await host.assess("K2", ["U2", "U3b"])
 
     asyncio.run(run_review())
-    assert _without_session_context(review.ledger.facts(SCOPE)) == [decode(e) for e in EVENTS]
-    assert review.health == ly.Health(accepted=9)
+    assert _without_session_context(review.ledger.facts(SCOPE)) == _fixture()
+    assert review.health == ly.Health(accepted=len(review.ledger.facts(SCOPE)))
 
 
 def test_direct_calls_record_the_same_facts_as_decorators(review: ly.Review) -> None:
@@ -113,7 +139,7 @@ def test_direct_calls_record_the_same_facts_as_decorators(review: ly.Review) -> 
         run.publish(S2, "S2")
         run.record_delivery(["U3b"])
         run.record_assessment("K2", ["U2", "U3b"])
-    assert _without_session_context(review.ledger.facts(SCOPE)) == [decode(e) for e in EVENTS]
+    assert _without_session_context(review.ledger.facts(SCOPE)) == _fixture()
 
 
 def test_t01_activity_before_inventory_then_a_gap_then_a_change(review: ly.Review) -> None:
@@ -126,7 +152,8 @@ def test_t01_activity_before_inventory_then_a_gap_then_a_change(review: ly.Revie
 
     rows, report = asyncio.run(first_contact())
     assert rows is host.rows
-    assert report["activity"] == {"retrievals": 1}
+    assert report["activity"]["retrievals"] == 1
+    assert report["activity"]["calls_started"] == report["activity"]["calls_ended"] == 1
     assert report["unbound_refs"] == 3
     assert report["coverage"]["retrieved"]["count"]["percent"] is None
     assert report["coverage"]["retrieved"]["count"]["unavailable"] == "no inventory published"
@@ -241,7 +268,10 @@ def test_host_exceptions_pass_through_untouched(review: ly.Review) -> None:
     with pytest.raises(ValueError) as raised:
         asyncio.run(call())
     assert raised.value is error
-    assert review.ledger.facts(SCOPE) == []
+    facts = review.ledger.facts(SCOPE)
+    assert not [f for f in facts if not isinstance(f, MARKERS)]  # nothing observed or credited
+    ended = [f for f in facts if isinstance(f, CallEnded)]
+    assert [(e.status, e.error_class) for e in ended] == [("error", "ValueError")]  # visible
 
 
 def test_decorators_preserve_signature_and_metadata(review: ly.Review) -> None:

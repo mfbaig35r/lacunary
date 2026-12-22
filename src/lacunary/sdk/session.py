@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Sequence
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -54,6 +55,8 @@ from lacunary.domain import (
     Ranked,
     Rejected,
     RetrievalRecorded,
+    RunEnded,
+    RunStarted,
     RunView,
     Scope,
     SelectionRecorded,
@@ -73,6 +76,7 @@ from lacunary.engine import (
     summarize,
 )
 from lacunary.sdk.planning import ManualLoop
+from lacunary.sdk.telemetry import current_trace
 from lacunary.sdk.types import Assessment, CaptureError
 from lacunary.versions import versions
 
@@ -91,6 +95,7 @@ class Session:
         run_id: str,
         role: str = "agent",
         principal: str | None = None,
+        owns_run: bool = True,
     ) -> None:
         self._review = review
         self.scope = scope
@@ -98,6 +103,10 @@ class Session:
         self.run_id = run_id
         self.role = role
         self.principal = principal or review.ledger.owner
+        self._owns_run = owns_run
+        self._run_started = False
+        self._intents: set[str] = set()
+        self._remote: tuple[str | None, str | None] = (None, None)
         self._authorize(Action.READ)
         self.snapshot = review.ledger.state(scope).snapshot
 
@@ -125,14 +134,74 @@ class Session:
                     )
                     self._review.ledger.reject(self.scope, fact.event_id, rejected)
                     raise rejected
+        opening = self._opening()
+        trace_id, span_id = current_trace()
         receipt = self._review.ledger.submit(
             self.scope,
             self._id("command"),
-            facts,
-            Provenance(actor=self.actor, run_id=self.run_id, producer=PRODUCER, role=self.role),
+            (*opening, *facts),
+            Provenance(
+                actor=self.actor,
+                run_id=self.run_id,
+                producer=PRODUCER,
+                role=self.role,
+                trace_id=trace_id,
+                span_id=span_id,
+            ),
         )
+        self._run_started = self._run_started or bool(opening)
         self._review._count(accepted=len(receipt.accepted), deduplicated=len(receipt.deduplicated))
         return receipt
+
+    def token(self, ttl: timedelta = timedelta(minutes=5)) -> str:
+        """A signed, expiring token that lets another task, thread or process continue this
+        session with `Review.attach`, keeping parent and root links (DEC-01)."""
+        return self._review._issue(self, ttl)
+
+    def _opening(self) -> tuple[Fact, ...]:
+        """The run's start marker, written with the run's first command. A run some other
+        session already opened is left to that session to close."""
+        if not self._owns_run or self._run_started:
+            return ()
+        if self.run_id in self._review.ledger.state(self.scope).open_runs:
+            self._owns_run = False
+            return ()
+        return (
+            RunStarted(
+                event_id=self._id("marker"),
+                scope=self.scope,
+                snapshot=self._bound(),
+                run_id=self.run_id,
+                actor=self.actor,
+                role=self.role,
+                config_digest=self._review.config_digest,
+                versions_digest=hashlib.sha256(canonical(versions())).hexdigest(),
+            ),
+        )
+
+    def _close(self, failed: bool) -> None:
+        """Release the session: say what is still pending and write the run's end marker."""
+        if self._intents:
+            self._review._count(pending_at_exit=len(self._intents))
+            self._review._signal(
+                "PENDING_AT_EXIT",
+                f"{len(self._intents)} controlled calls have no recorded outcome",
+            )
+        if not self._run_started:
+            return
+        try:
+            self.record(
+                RunEnded(
+                    event_id=self._id("marker"),
+                    scope=self.scope,
+                    snapshot=self._bound(),
+                    run_id=self.run_id,
+                    status="error" if failed else "complete",
+                    pending=len(self._intents),
+                )
+            )
+        except Exception as exc:
+            self._review._problem(exc)
 
     def record_retrieval(self, refs: Sequence[str] = (), spans: Sequence[Span] = ()) -> Receipt:
         return self.record(self.retrieval(refs, spans))
@@ -143,8 +212,9 @@ class Session:
         partial: Sequence[str] = (),
         boundary: str = "model",
         spans: Sequence[Span] = (),
+        verified: bool = True,
     ) -> Receipt:
-        return self.record(self.delivery(full, partial, boundary, spans))
+        return self.record(self.delivery(full, partial, boundary, spans, verified))
 
     def record_assessment(
         self, question: str, cites: Sequence[str], disposition: str = "present"
@@ -361,18 +431,22 @@ class Session:
         target: str,
         parent: str | None = None,
         *,
+        logical: str | None = None,
+        root: str | None = None,
         attempt: int = 1,
         parameters: str | None = None,
         model: str | None = None,
     ) -> CallStarted:
         return CallStarted(
-            event_id=self._id("event"),
+            event_id=self._id("marker"),
             scope=self.scope,
             snapshot=self._bound(),
             call_id=call_id,
             operation=operation,
             target=target,
             parent=parent,
+            logical=logical,
+            root=root,
             attempt=attempt,
             parameters=parameters,
             model=model,
@@ -388,7 +462,7 @@ class Session:
         truncated: bool = False,
     ) -> CallEnded:
         return CallEnded(
-            event_id=self._id("event"),
+            event_id=self._id("marker"),
             scope=self.scope,
             snapshot=self._bound(),
             call_id=call_id,
@@ -571,6 +645,9 @@ class AsyncSession:
     ) -> Receipt:
         return self.sync.record_assessment(question, cites, disposition)
 
+    def token(self, ttl: timedelta = timedelta(minutes=5)) -> str:
+        return self.sync.token(ttl)
+
     async def revise(self, delta: ManifestDelta, snapshot: str) -> Receipt:
         return self.sync.revise(delta, snapshot)
 
@@ -626,14 +703,23 @@ class SessionContext:
         self._review = review
         self._factory = factory
         self._tokens: list[Any] = []
+        self._remote_tokens: list[Any] = []
 
     def __enter__(self) -> Session:
         session = self._factory()
         self._tokens.append(self._review._current.set(session))
+        self._remote_tokens.append(self._review._remote.set(session._remote))
         return session
 
-    def __exit__(self, *exc: object) -> None:
-        self._review._current.reset(self._tokens.pop())
+    def __exit__(self, exc_type: object, *rest: object) -> None:
+        session = self._review._current.get()
+        token = self._tokens.pop()
+        try:
+            if session is not None:
+                session._close(failed=exc_type is not None)
+        finally:
+            self._review._remote.reset(self._remote_tokens.pop())
+            self._review._current.reset(token)
 
     async def __aenter__(self) -> AsyncSession:
         return AsyncSession(self.__enter__())

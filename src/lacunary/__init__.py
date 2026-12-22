@@ -25,12 +25,16 @@ from lacunary.sdk import (
     AsyncSession,
     Call,
     CaptureError,
+    ConsoleTelemetry,
+    ContextError,
     Handoff,
     Health,
     Mode,
     Review,
     Session,
+    attr,
     configure,
+    key,
 )
 from lacunary.versions import versions
 
@@ -42,6 +46,8 @@ __all__ = [
     "AsyncSession",
     "Call",
     "CaptureError",
+    "ConsoleTelemetry",
+    "ContextError",
     "Document",
     "ErrorCode",
     "Handoff",
@@ -57,7 +63,9 @@ __all__ = [
     "Session",
     "Span",
     "Unit",
+    "attr",
     "configure",
     "decode_manifest",
+    "key",
     "versions",
 ]

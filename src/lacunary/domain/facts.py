@@ -35,6 +35,8 @@ class Provenance:
     run_id: str | None = None
     producer: str | None = None
     role: str | None = None
+    trace_id: str | None = None  # correlation only; traces never stand in for the ledger
+    span_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -139,6 +141,7 @@ class CallStatus(StrEnum):
     OK = "ok"
     ERROR = "error"
     CANCELLED = "cancelled"
+    ABANDONED = "abandoned"  # the caller stopped consuming an iterator early
     UNKNOWN = "unknown"  # reconciled without a trusted receipt, or not recordable
 
 
@@ -222,6 +225,27 @@ class PlanRecorded(Fact):
     gaps: tuple[str, ...]
     steps: int
     stop_reason: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RunStarted(Fact):
+    """A session began recording (TXN-03, CFG-04): who, as what, under which resolved
+    configuration (a redacted digest) and which component versions."""
+
+    run_id: str
+    actor: str
+    role: str
+    config_digest: str
+    versions_digest: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RunEnded(Fact):
+    """The run's end marker. A run without one is incomplete and must be reconciled."""
+
+    run_id: str
+    status: str  # "complete", or "error" when the session exited on an exception
+    pending: int = 0  # controlled calls the run left without an outcome
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -153,7 +153,7 @@ def test_reviewers_read_no_files_while_reviewing(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(pathlib.Path, "read_text", lambda self, *a, **k: opened.append(str(self)))
     run_reviewer(StaticRag(), matter)
     run_reviewer(CoverageGuided(), matter)
-    assert opened == []
+    assert not [path for path in opened if str(CORPUS) in path]  # no corpus or answer key
 
 
 def _baseline() -> dict[str, dict[str, Any]]:

@@ -30,6 +30,8 @@ from lacunary.domain.facts import (
     ManifestRevised,
     PlanRecorded,
     RetrievalRecorded,
+    RunEnded,
+    RunStarted,
     SelectionRecorded,
 )
 from lacunary.domain.model import (
@@ -153,6 +155,22 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
                 steps=payload["steps"],
                 stop_reason=payload["stop_reason"],
             )
+        case "run.started":
+            return RunStarted(
+                **header,
+                run_id=payload["run_id"],
+                actor=payload["actor"],
+                role=payload["role"],
+                config_digest=payload["config_digest"],
+                versions_digest=payload["versions_digest"],
+            )
+        case "run.ended":
+            return RunEnded(
+                **header,
+                run_id=payload["run_id"],
+                status=payload["status"],
+                pending=payload.get("pending", 0),
+            )
         case "inventory.refresh_failed":
             return InventoryRefreshFailed(
                 **header, watermark=payload.get("watermark"), reason=payload["reason"]
@@ -227,6 +245,18 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
                 "steps": fact.steps,
                 "stop_reason": fact.stop_reason,
             }
+        case RunStarted():
+            return "run.started", {
+                "run_id": fact.run_id,
+                "actor": fact.actor,
+                "role": fact.role,
+                "config_digest": fact.config_digest,
+                "versions_digest": fact.versions_digest,
+            }
+        case RunEnded():
+            return "run.ended", {"run_id": fact.run_id, "status": fact.status} | _optional(
+                fact, ("pending",)
+            )
         case InventoryRefreshFailed():
             return "inventory.refresh_failed", _drop_empty(
                 {"watermark": fact.watermark, "reason": fact.reason}
