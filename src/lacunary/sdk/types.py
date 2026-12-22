@@ -93,6 +93,18 @@ class Health:
     problems: tuple[str, ...] = field(default=(), repr=False)
 
 
+@dataclass(frozen=True, slots=True)
+class Capabilities:
+    """What this host's wiring can establish (EXT-02). Each capability is independent."""
+
+    activity: bool  # something observes calls: observed activity counts
+    percentages: bool  # a complete inventory is active: coverage percentages
+    delivery: bool  # a receipt extractor sees the final request: delivery coverage
+    objective_coverage: bool  # typed answers are extracted: question coverage
+    execution: bool  # an executor can act on a gap; otherwise Lacunary only recommends
+    notes: tuple[str, ...] = ()
+
+
 class CaptureError(RuntimeError):
     """Controlled mode could not establish a durable record, so the call must not count."""
 

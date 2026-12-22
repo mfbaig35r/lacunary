@@ -19,6 +19,7 @@ from lacunary.domain import (
     Disposition,
     ErrorCode,
     Fact,
+    InventoryRefreshFailed,
     ManifestPublished,
     ManifestRevised,
     ParseState,
@@ -108,7 +109,13 @@ def _admit(state: ReviewState, fact: Fact) -> bool:
         return False
     _require(fact.seq == state.head + 1, ErrorCode.SEQUENCE, fact, f"expected seq {state.head + 1}")
     if isinstance(
-        fact, CallStarted | CallEnded | CaptureDegraded | CaptureReconciled | PlanRecorded
+        fact,
+        CallStarted
+        | CallEnded
+        | CaptureDegraded
+        | CaptureReconciled
+        | PlanRecorded
+        | InventoryRefreshFailed,
     ):
         pass  # markers stay with the snapshot they began under, even after it retires
     elif isinstance(fact, ManifestPublished | ManifestRevised):
@@ -173,6 +180,8 @@ def _apply(state: ReviewState, fact: Fact, policy: Policy) -> list[Reopen]:
             state.degraded[fact.event_id] = fact
         case PlanRecorded():
             state.last_plan = fact
+        case InventoryRefreshFailed():
+            state.stale_inventory = fact
         case CaptureReconciled():
             _require(
                 fact.degraded in state.degraded,
@@ -264,6 +273,7 @@ def _publish(state: ReviewState, fact: Fact, manifest: Manifest, policy: Policy)
     state.transition = _transition(state, fact, manifest, units, questions, reopened, overflow)
 
     state.snapshot = fact.snapshot
+    state.stale_inventory = None
     bind_membership(state, manifest)
     return reopened
 
@@ -669,6 +679,7 @@ _KINDS: dict[type[Fact], str] = {
     CaptureDegraded: "capture_degraded",
     CaptureReconciled: "capture_reconciled",
     PlanRecorded: "plans",
+    InventoryRefreshFailed: "inventory_refresh_failures",
     DeliveryRecorded: "deliveries",
     AssessmentRecorded: "assessments",
     ManifestRevised: "manifests",

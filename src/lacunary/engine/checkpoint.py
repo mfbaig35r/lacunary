@@ -24,6 +24,7 @@ from lacunary.domain import (
     Dependency,
     DependencyKind,
     Fact,
+    InventoryRefreshFailed,
     PlanRecorded,
     Reopen,
     ReopenCode,
@@ -113,6 +114,7 @@ def _encode_state(s: ReviewState) -> dict[str, Any]:
         "conflicts": [[key, list(ids)] for key, ids in s.conflicts.items()],
         "adjudications": [encode_fact(f) for f in s.adjudications.values()],
         "claimed": sorted(s.claimed),
+        "stale_inventory": None if s.stale_inventory is None else encode_fact(s.stale_inventory),
     }
 
 
@@ -147,6 +149,11 @@ def _decode_state(b: Mapping[str, Any]) -> ReviewState:
             f.question: f for f in _facts(b.get("adjudications", []), AdjudicationRecorded)
         },
         claimed=set(b.get("claimed", [])),
+        stale_inventory=(
+            _facts([b["stale_inventory"]], InventoryRefreshFailed)[0]
+            if b.get("stale_inventory")
+            else None
+        ),
     )
     for event_id, units in state.deliveries.items():  # engine-local index, rebuilt in order
         for unit in units:

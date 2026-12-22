@@ -225,6 +225,15 @@ class PlanRecorded(Fact):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class InventoryRefreshFailed(Fact):
+    """An inventory refresh did not complete (INV-04). The previous snapshot stays active and is
+    reported with a freshness warning until a new one is published."""
+
+    watermark: str | None
+    reason: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CaptureDegraded(Fact):
     """Capture is known to be incomplete from here: something happened that was not recorded."""
 

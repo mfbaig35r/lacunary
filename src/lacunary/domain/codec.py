@@ -24,6 +24,7 @@ from lacunary.domain.facts import (
     DeliveryRecorded,
     Disposition,
     Fact,
+    InventoryRefreshFailed,
     ManifestDelta,
     ManifestPublished,
     ManifestRevised,
@@ -152,6 +153,10 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
                 steps=payload["steps"],
                 stop_reason=payload["stop_reason"],
             )
+        case "inventory.refresh_failed":
+            return InventoryRefreshFailed(
+                **header, watermark=payload.get("watermark"), reason=payload["reason"]
+            )
         case "capture.degraded":
             return CaptureDegraded(
                 **header, reason=payload["reason"], **_optional_in(payload, ("missing",))
@@ -222,6 +227,10 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
                 "steps": fact.steps,
                 "stop_reason": fact.stop_reason,
             }
+        case InventoryRefreshFailed():
+            return "inventory.refresh_failed", _drop_empty(
+                {"watermark": fact.watermark, "reason": fact.reason}
+            )
         case CaptureDegraded():
             return "capture.degraded", {"reason": fact.reason} | _optional(fact, ("missing",))
         case CaptureReconciled():

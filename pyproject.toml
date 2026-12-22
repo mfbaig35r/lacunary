@@ -54,7 +54,7 @@ root_package = "lacunary"
 name = "Layers: entry points, application, engine and stores, domain"
 type = "layers"
 layers = [
-    "lacunary.sdk | lacunary.adapters | lacunary.providers",
+    "lacunary.sdk | lacunary.adapters | lacunary.providers | lacunary.conformance",
     "lacunary.versions",
     "lacunary.application | lacunary.evaluation",
     "lacunary.engine | lacunary.stores",

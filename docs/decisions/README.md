@@ -23,3 +23,4 @@ Outcomes that change architecture, data handling, scoring or cost (DECIS-01). Pr
 | [0017. RFC 8785 digests, versioned event families and one runtime dependency](0017-integrity-versions-and-dependencies.md) | Provisional, awaiting owner review |
 | [0018. Absence certificates, conflicts and the impact bound](0018-absence-conflict-and-impact.md) | Provisional, awaiting owner review |
 | [0019. Owner-default authorization, authorized subsets and signed cursors](0019-views-authorization-and-paging.md) | Provisional, awaiting owner review |
+| [0020. Ports with conformance checks, paged staging and verifiable packages](0020-ports-providers-and-packages.md) | Accepted |

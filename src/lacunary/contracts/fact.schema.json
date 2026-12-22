@@ -739,6 +739,56 @@
           "$ref": "#/$defs/id"
         },
         "event_type": {
+          "const": "inventory.refresh_failed"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/text"
+            },
+            "watermark": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "family_version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}$"
+        }
+      },
+      "required": [
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "event_type": {
           "const": "capture.reconciled"
         },
         "payload": {

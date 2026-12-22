@@ -166,6 +166,7 @@ PAYLOADS = {
         {"error_class": nullable(TEXT), "returned": INT, "truncated": BOOL, "cache": TEXT},
     ),
     "capture.degraded": obj({"reason": TEXT}, {"missing": arr(TEXT)}),
+    "inventory.refresh_failed": obj({"reason": TEXT}, {"watermark": TEXT}),
     "capture.reconciled": obj(
         {"degraded": ID, "outcome": {"enum": ["recovered", "lost"]}, "proof": TEXT}
     ),

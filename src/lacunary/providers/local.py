@@ -30,12 +30,13 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from lacunary.application.staging import CollectionDescription, InventoryPage
 from lacunary.domain import ChunkMapping, Manifest, Span
-from lacunary.domain.codec import decode_manifest
+from lacunary.domain.codec import canonical, decode_manifest, encode_manifest
 
 FORMAT = "lacunary-export/1"
 
@@ -85,6 +86,44 @@ class LocalExport:
 
     def manifest(self) -> Manifest:
         return self._manifest
+
+    def describe(self) -> CollectionDescription:
+        """The CollectionProvider view of this export, for paged staging (INV-04)."""
+        m = self._manifest
+        header = replace(m, documents=(), units=(), questions=())
+        return CollectionDescription(
+            watermark=m.watermark or self.digest,
+            policy_digest=self._policy_digest(),
+            documents=len(m.documents),
+            units=len(m.units),
+            questions=len(m.questions),
+            header=header,
+        )
+
+    def list_page(self, watermark: str, cursor: str | None, limit: int) -> InventoryPage:
+        """Stable pages: documents with their units, and questions, `limit` of each per page."""
+        m = self._manifest
+        if watermark != (m.watermark or self.digest):
+            raise ValueError(f"watermark {watermark} is not this export's")
+        number = 1 if cursor is None else int(cursor) + 1
+        start = (number - 1) * limit
+        docs = m.documents[start : start + limit]
+        doc_ids = {d.id for d in docs}
+        more = start + limit < max(len(m.documents), len(m.questions))
+        return InventoryPage(
+            number=number,
+            cursor=cursor,
+            next_cursor=str(number) if more else None,
+            watermark=watermark,
+            policy_digest=self._policy_digest(),
+            documents=docs,
+            units=tuple(u for u in m.units if u.doc in doc_ids),
+            questions=m.questions[start : start + limit],
+        )
+
+    def _policy_digest(self) -> str:
+        header = encode_manifest(replace(self._manifest, documents=(), units=(), questions=()))
+        return hashlib.sha256(canonical(header)).hexdigest()
 
     def map_chunks(self, chunk_ids: Sequence[str]) -> ChunkMapping:
         spans: list[Span] = []

@@ -25,8 +25,8 @@ from lacunary.engine.checkpoint import ENGINE
 from lacunary.stores import (
     GENESIS,
     Checkpoint,
-    SqliteStore,
-    StreamWriter,
+    EventStore,
+    StreamWriterPort,
     UnsupportedEvent,
     record_digest,
 )
@@ -86,7 +86,7 @@ class Ledger:
     from the store inside every write, so a second writer on the same file is never overwritten."""
 
     def __init__(
-        self, store: SqliteStore, clock: Clock = utc_now, policy: Policy = DEFAULT_POLICY
+        self, store: EventStore, clock: Clock = utc_now, policy: Policy = DEFAULT_POLICY
     ) -> None:
         self._store = store
         self._clock = clock
@@ -138,6 +138,10 @@ class Ledger:
             raise
         self._states[scope] = applied.state
         return receipt
+
+    @property
+    def store(self) -> EventStore:
+        return self._store
 
     def secret(self, name: str) -> bytes:
         return self._store.secret(name)
@@ -247,7 +251,7 @@ class Ledger:
                     problems.append(f"stored projection differs from replay at {position}")
         return Verification("failed" if problems else "local", position, tuple(problems))
 
-    def _catch_up(self, scope: Scope, writer: StreamWriter) -> ReviewState:
+    def _catch_up(self, scope: Scope, writer: StreamWriterPort) -> ReviewState:
         state = self._states.get(scope, ReviewState(scope=scope))
         head = writer.head().head
         if state.head > head:

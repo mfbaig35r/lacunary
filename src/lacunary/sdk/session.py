@@ -7,17 +7,22 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from lacunary.application import (
     DEFAULT_PAGE,
     Action,
+    CollectionProvider,
     Forbidden,
     Page,
     Receipt,
+    StagingError,
     build_report,
+    export_package,
     page_gaps,
     render_markdown,
+    stage,
 )
 from lacunary.domain import (
     UNBOUND,
@@ -36,7 +41,9 @@ from lacunary.domain import (
     ErrorCode,
     Explanation,
     Fact,
+    Gap,
     GapQuery,
+    InventoryRefreshFailed,
     Manifest,
     ManifestDelta,
     ManifestPublished,
@@ -66,7 +73,7 @@ from lacunary.engine import (
     summarize,
 )
 from lacunary.sdk.planning import ManualLoop
-from lacunary.sdk.types import Assessment
+from lacunary.sdk.types import Assessment, CaptureError
 from lacunary.versions import versions
 
 if TYPE_CHECKING:
@@ -105,8 +112,19 @@ class Session:
         return receipt
 
     def record(self, *facts: Fact) -> Receipt:
-        """Commit facts as one atomic command."""
+        """Commit facts as one atomic command. Configured assessment validators run first; a
+        refusal is kept with its reasons and nothing is committed."""
         self._authorize(Action.RECORD)
+        for fact in facts:
+            if isinstance(fact, AssessmentRecorded) and self._review.validators:
+                state = self._state()
+                problems = [p for v in self._review.validators for p in v.validate(state, fact)]
+                if problems:
+                    rejected = Rejected(
+                        ErrorCode.INVALID_EVIDENCE, fact.event_id, "; ".join(problems)
+                    )
+                    self._review.ledger.reject(self.scope, fact.event_id, rejected)
+                    raise rejected
         receipt = self._review.ledger.submit(
             self.scope,
             self._id("command"),
@@ -132,6 +150,27 @@ class Session:
         self, question: str, cites: Sequence[str], disposition: str = "present"
     ) -> Receipt:
         return self.record(self.assessment(question, cites, disposition))
+
+    def refresh(self, provider: CollectionProvider, snapshot: str, page_size: int = 500) -> Receipt:
+        """Enumerate the provider in pages, check the whole set, then publish it atomically. If
+        anything fails, the previous snapshot stays active with a freshness warning, and the
+        StagingError is raised to the host."""
+        self._authorize(Action.ADMINISTER)
+        try:
+            manifest = stage(provider, page_size)
+        except StagingError as failure:
+            watermark = provider.describe().watermark
+            self.record(
+                InventoryRefreshFailed(
+                    event_id=self._id("event"),
+                    scope=self.scope,
+                    snapshot=self._bound(),
+                    watermark=watermark,
+                    reason="; ".join(failure.problems)[:2000],
+                )
+            )
+            raise
+        return self.publish(manifest, snapshot)
 
     def revise(self, delta: ManifestDelta, snapshot: str) -> Receipt:
         """Activate a new snapshot as changes to the current one; unchanged members are not
@@ -422,6 +461,21 @@ class Session:
             ranker=ranker,
         )
 
+    def export_package(self, directory: str | Path) -> Path:
+        """Write a self-contained, verifiable package of this scope's ledger to an explicit,
+        empty directory."""
+        self._authorize(Action.EXPORT)
+        return export_package(
+            self._review.ledger.store,
+            self.scope,
+            Path(directory),
+            {
+                "exported_by": self.actor,
+                "exported_at": self._review.ledger.now(),
+                "versions": versions(),
+            },
+        )
+
     def run_coverage(self) -> RunView:
         """What this run answered, apart from answers inherited from earlier runs (MET-05)."""
         return run_view(self._state(), self.run_id)
@@ -429,6 +483,14 @@ class Session:
     def next_action(self) -> NextAction:
         self._authorize(Action.ISSUE_WORK)
         return next_action(self._state())
+
+    def execute(self, gap: Gap) -> str:
+        """Hand a gap to the configured executor, if there is one (EXT-02). Without an executor
+        this refuses: the host carries out recommendations itself."""
+        self._authorize(Action.ISSUE_WORK)
+        if self._review.executor is None:
+            raise CaptureError("NO_EXECUTOR", "no executor is configured; act on the gap yourself")
+        return self._review.executor.execute(gap, self._review.ledger.state(self.scope).head)
 
     def explain(self, question: str) -> Explanation:
         return explain(self._state(), question)

@@ -23,10 +23,17 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, ParamSpec, TypeVar
 
-from lacunary.application import Authorizer, Ledger, OwnerAuthorizer
+from lacunary.application import (
+    AssessmentValidator,
+    Authorizer,
+    Executor,
+    Ledger,
+    OwnerAuthorizer,
+)
 from lacunary.application.ledger import utc_now
 from lacunary.domain import (
     CallStatus,
+    Completeness,
     DeliveryRecorded,
     Fact,
     Rejected,
@@ -39,6 +46,7 @@ from lacunary.sdk.session import Session, SessionContext
 from lacunary.sdk.types import (
     Assessment,
     Call,
+    Capabilities,
     CaptureError,
     ChunkMap,
     Handoff,
@@ -64,6 +72,8 @@ def configure(
     ids: Callable[[str], str] | None = None,
     clock: Callable[[], datetime] = utc_now,
     authorizer: Authorizer | None = None,
+    executor: Executor | None = None,
+    validators: Sequence[AssessmentValidator] = (),
 ) -> Review:
     """Open an independent review handle. Nothing is patched globally. Without an authorizer,
     only the store's owner may act (deny by default)."""
@@ -80,6 +90,8 @@ def configure(
         on_health,
         ids or _random_id,
         authorizer or OwnerAuthorizer(ledger.owner),
+        executor,
+        validators,
     )
 
 
@@ -91,9 +103,14 @@ class Review:
         on_health: Callable[[str, str], None] | None,
         ids: Callable[[str], str],
         authorizer: Authorizer | None = None,
+        executor: Executor | None = None,
+        validators: Sequence[AssessmentValidator] = (),
     ) -> None:
         self.ledger = ledger
         self.authorizer = authorizer or OwnerAuthorizer(ledger.owner)
+        self.executor = executor
+        self.validators = tuple(validators)
+        self._operations: set[str] = set()
         self.mode = mode
         self.ids = ids
         self._on_health = on_health
@@ -131,6 +148,26 @@ class Review:
 
     def current(self) -> Session | None:
         return self._current.get()
+
+    def capabilities(self, scope: Scope) -> Capabilities:
+        """What this wiring can establish, negotiated from what the host actually provided."""
+        manifest = self.ledger.state(scope).manifest
+        complete = manifest is not None and manifest.completeness is Completeness.COMPLETE
+        caps = Capabilities(
+            activity=bool(self._operations & {"retrieve", "select", "submit", "analyze"}),
+            percentages=complete,
+            delivery="submit" in self._operations,
+            objective_coverage="analyze" in self._operations,
+            execution=self.executor is not None,
+        )
+        notes = []
+        if not caps.percentages:
+            notes.append("no complete inventory: counts only, no percentages")
+        if not caps.delivery:
+            notes.append("no receipt extractor: model delivery cannot be established")
+        if not caps.execution:
+            notes.append("no executor: next actions are recommendations only")
+        return replace(caps, notes=tuple(notes))
 
     def retrieve(
         self,
@@ -266,6 +303,8 @@ class Review:
     def _decorator(
         self, operation: str, observe: Observer, details: _Details
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
+        self._operations.add(operation)
+
         def decorate(fn: Callable[P, R]) -> Callable[P, R]:
             if inspect.iscoroutinefunction(fn):
 

@@ -11,6 +11,7 @@ from lacunary.domain import (
     CaptureDegraded,
     Document,
     Fact,
+    InventoryRefreshFailed,
     Manifest,
     PlanRecorded,
     Question,
@@ -72,6 +73,7 @@ class ReviewState:
     open_calls: dict[str, CallStarted] = field(default_factory=dict)
     degraded: dict[str, CaptureDegraded] = field(default_factory=dict)  # open, by event ID
     last_plan: PlanRecorded | None = None
+    stale_inventory: InventoryRefreshFailed | None = None  # cleared by the next snapshot
     restricted: bool = False
     """True for a view computed over an authorized subset. Never persist or checkpoint one."""
 
@@ -108,5 +110,6 @@ class ReviewState:
             open_calls=dict(self.open_calls),
             degraded=dict(self.degraded),
             last_plan=self.last_plan,
+            stale_inventory=self.stale_inventory,
             restricted=self.restricted,
         )

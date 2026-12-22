@@ -1,7 +1,7 @@
 # 0019. Owner-default authorization, authorized subsets and signed cursors
 
 - Status: Provisional, awaiting owner review
-- Effective: 0.0.1 (this change)
+- Effective: 0.0.1 (2b0bd93)
 - Requirements: SEC-02, MET-05, GAP-04, GAP-05
 
 ## Decision

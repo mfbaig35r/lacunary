@@ -304,6 +304,11 @@ def _labels(state: ReviewState, stock: Inventory | None, as_of: int | None) -> l
         labels.append("authorized subset: material outside this view is excluded")
     if stock is not None and stock.completeness is not Completeness.COMPLETE:
         labels.append(f"provisional: inventory enumeration is {stock.completeness}")
+    if state.stale_inventory is not None:
+        labels.append(
+            f"stale inventory: the last refresh failed ({state.stale_inventory.reason}); "
+            "showing the previous snapshot"
+        )
     if state.degraded:
         labels.append("provisional: capture is degraded")
     if state.open_calls:
