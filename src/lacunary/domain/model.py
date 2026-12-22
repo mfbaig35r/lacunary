@@ -196,6 +196,17 @@ class DependencyRule:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceCheck:
+    """A sampled validation of the source: split quality, duplicate detection, classification or
+    member resolution (INV-05). A failed check freezes activation of the manifest."""
+
+    name: str
+    passed: bool
+    sample: int
+    detail: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Manifest:
     """Normalized membership of a snapshot, as published, in the order received.
 
@@ -214,3 +225,4 @@ class Manifest:
     inventory."""
     families: tuple[Family, ...] = ()
     rules: tuple[DependencyRule, ...] = ()
+    checks: tuple[SourceCheck, ...] = ()

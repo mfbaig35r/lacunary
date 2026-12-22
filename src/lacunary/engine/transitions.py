@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from lacunary.domain import (
+    AdjudicationRecorded,
     AssessmentRecord,
     AssessmentRecorded,
     CallEnded,
@@ -15,9 +16,11 @@ from lacunary.domain import (
     CaptureReconciled,
     Completeness,
     DeliveryRecorded,
+    Disposition,
     ErrorCode,
     Fact,
     ManifestPublished,
+    ManifestRevised,
     ParseState,
     PlanRecorded,
     Question,
@@ -39,7 +42,16 @@ from lacunary.domain.model import (
     Span,
     Unit,
 )
-from lacunary.engine.dependencies import direct_reasons, edges, family_changes, propagate
+from lacunary.engine.dependencies import (
+    direct_reasons,
+    edges,
+    examined_changes,
+    family_changes,
+    propagate,
+    reopen_everything,
+)
+from lacunary.engine.evidence import check_absence, equivalent
+from lacunary.engine.manifests import DeltaError, apply_delta
 from lacunary.engine.policy import DEFAULT_POLICY, Policy
 from lacunary.engine.state import ReviewState
 
@@ -99,7 +111,7 @@ def _admit(state: ReviewState, fact: Fact) -> bool:
         fact, CallStarted | CallEnded | CaptureDegraded | CaptureReconciled | PlanRecorded
     ):
         pass  # markers stay with the snapshot they began under, even after it retires
-    elif isinstance(fact, ManifestPublished):
+    elif isinstance(fact, ManifestPublished | ManifestRevised):
         _require(fact.snapshot != UNBOUND, ErrorCode.RESERVED_SNAPSHOT, fact, fact.snapshot)
     elif fact.snapshot == UNBOUND:
         _require(
@@ -121,7 +133,22 @@ def _admit(state: ReviewState, fact: Fact) -> bool:
 def _apply(state: ReviewState, fact: Fact, policy: Policy) -> list[Reopen]:
     match fact:
         case ManifestPublished():
-            return _publish(state, fact)
+            return _publish(state, fact, fact.manifest, policy)
+        case ManifestRevised():
+            _require(
+                state.manifest is not None and fact.base == state.snapshot,
+                ErrorCode.STALE_SNAPSHOT,
+                fact,
+                f"a delta must apply to the active snapshot {state.snapshot}",
+            )
+            assert state.manifest is not None
+            try:
+                manifest = apply_delta(state.manifest, fact.delta)
+            except DeltaError as exc:
+                raise Rejected(ErrorCode.INVALID_MANIFEST, fact.event_id, str(exc)) from exc
+            return _publish(state, fact, manifest, policy)
+        case AdjudicationRecorded():
+            _adjudicate(state, fact)
         case RetrievalRecorded():
             _retrieve(state, fact)
         case SelectionRecorded():
@@ -129,7 +156,7 @@ def _apply(state: ReviewState, fact: Fact, policy: Policy) -> list[Reopen]:
         case DeliveryRecorded():
             _deliver(state, fact, policy)
         case AssessmentRecorded():
-            return _assess(state, fact)
+            return _assess(state, fact, policy)
         case CallStarted():
             _require(
                 fact.call_id not in state.started_calls,
@@ -165,8 +192,9 @@ def _apply(state: ReviewState, fact: Fact, policy: Policy) -> list[Reopen]:
     return []
 
 
-def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
-    manifest = fact.manifest
+def _publish(state: ReviewState, fact: Fact, manifest: Manifest, policy: Policy) -> list[Reopen]:
+    failed = [c.name for c in manifest.checks if not c.passed]
+    _require(not failed, ErrorCode.CHECKS_FAILED, fact, f"activation frozen: {', '.join(failed)}")
     units = _index(manifest.units, lambda u: u.ref, ErrorCode.DUPLICATE_UNIT, fact)
     questions = _index(manifest.questions, lambda q: q.key, ErrorCode.DUPLICATE_QUESTION, fact)
     documents = _index(manifest.documents, lambda d: d.id, ErrorCode.DUPLICATE_DOCUMENT, fact)
@@ -209,6 +237,9 @@ def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
             invalidated.append((assessment_id, (f"{key} left the review scope",)))
             continue
         codes, path = direct_reasons(old, new, changes, rules)
+        examined = examined_changes(state.assessments[assessment_id], state.documents, documents)
+        if examined:
+            codes, path = (*codes, ReopenCode.EXAMINED_CHANGED), (*path, *examined)
         if not codes:
             continue
         del state.current[key]
@@ -216,9 +247,21 @@ def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
         state.reopened[key] = reopen
         reopened.append(reopen)
         invalidated.append((assessment_id, (*path, f"{key} reopened")))
-    reopened += propagate(state, invalidated, fact, state.snapshot)
+    for key, competing in list(state.conflicts.items()):
+        old, new = state.questions[key], questions.get(key)
+        codes, path = direct_reasons(old, new, changes, rules) if new else ((), ())
+        if new is None or codes:
+            del state.conflicts[key]
+            if new is not None:
+                state.reopened[key] = _reopen(
+                    old, new, competing[0], fact, state.snapshot, codes, path
+                )
+    spread, overflow = propagate(state, invalidated, fact, state.snapshot, policy.max_impact)
+    reopened += spread
+    if overflow:
+        reopened += reopen_everything(state, fact, state.snapshot)
     state.reopened = {k: r for k, r in state.reopened.items() if k in questions}
-    state.transition = _transition(state, fact, manifest, units, questions, reopened)
+    state.transition = _transition(state, fact, manifest, units, questions, reopened, overflow)
 
     state.snapshot = fact.snapshot
     bind_membership(state, manifest)
@@ -329,6 +372,7 @@ def _transition(
     units: dict[str, Unit],
     questions: dict[str, Question],
     reopened: list[Reopen],
+    overflow: bool,
 ) -> Transition:
     before = {d.id: d.rev for d in state.manifest.documents} if state.manifest else {}
     after = {d.id: d.rev for d in manifest.documents}
@@ -344,6 +388,11 @@ def _transition(
         questions_before=len(state.questions),
         questions_after=len(questions),
         reopened=tuple(r.question for r in reopened),
+        unit_weight_before=sum(u.weight for u in state.units.values()),
+        unit_weight_after=sum(u.weight for u in units.values()),
+        question_weight_before=sum(q.weight for q in state.questions.values()),
+        question_weight_after=sum(q.weight for q in questions.values()),
+        impact_bound_reached=overflow,
     )
 
 
@@ -414,12 +463,17 @@ def _deliver(state: ReviewState, fact: DeliveryRecorded, policy: Policy) -> None
     full |= covered
     partial = (partial | touched) - full
     state.unmapped_spans += unmapped
+    if not fact.verified:  # a claim, not an observed handoff: kept, never credited (ARC-03)
+        state.claimed.update(full | partial)
+        return
     state.delivered.update(full)
     state.partially_delivered.update(partial)
     state.deliveries[fact.event_id] = frozenset(full)
+    for unit in full:
+        state.latest_full[unit] = fact.event_id
 
 
-def _assess(state: ReviewState, fact: AssessmentRecorded) -> list[Reopen]:
+def _assess(state: ReviewState, fact: AssessmentRecorded, policy: Policy) -> list[Reopen]:
     question = state.questions.get(fact.question)
     if question is None:
         raise Rejected(ErrorCode.UNKNOWN_QUESTION, fact.event_id, fact.question)
@@ -430,8 +484,14 @@ def _assess(state: ReviewState, fact: AssessmentRecorded) -> list[Reopen]:
         fact,
         f"{fact.assessment_id} already recorded",
     )
-    cited = {c.unit for c in fact.evidence}
-    _require(cited == set(question.requires), ErrorCode.INVALID_EVIDENCE, fact, "citations differ")
+    if fact.disposition is Disposition.ABSENT:
+        check_absence(state, question, fact)
+    else:
+        _require(fact.absence is None, ErrorCode.SCHEMA, fact, "only an absence has a certificate")
+        cited = {c.unit for c in fact.evidence}
+        _require(
+            cited == set(question.requires), ErrorCode.INVALID_EVIDENCE, fact, "citations differ"
+        )
     for citation in fact.evidence:
         _require(
             citation.unit in state.deliveries.get(citation.delivery, frozenset()),
@@ -439,21 +499,33 @@ def _assess(state: ReviewState, fact: AssessmentRecorded) -> list[Reopen]:
             fact,
             f"{citation.unit} was not fully delivered by {citation.delivery}",
         )
-    current = set(state.current.values())
+    current_answers = set(state.current.values())
     for upstream in fact.upstream:
         _require(
-            upstream in current and state.assessments[upstream].question != question.key,
+            upstream in current_answers and state.assessments[upstream].question != question.key,
             ErrorCode.STALE_UPSTREAM,
             fact,
             f"{upstream} is not a current answer to another question",
         )
+    current = state.current.get(question.key)
+    competing = state.conflicts.get(question.key, ())
+    if fact.supersedes is not None:
+        _require(
+            fact.supersedes == current or fact.supersedes in competing,
+            ErrorCode.UNKNOWN_ASSESSMENT,
+            fact,
+            f"{fact.supersedes} is not a current answer to {question.key}",
+        )
+    examined = fact.absence.documents if fact.absence else ()
     state.assessments[fact.assessment_id] = AssessmentRecord(
         assessment_id=fact.assessment_id,
         question=question.key,
         seq=fact.seq,
         snapshot=fact.snapshot,
         evidence=fact.evidence,
-        dependencies=edges(state, question, (c.delivery for c in fact.evidence), fact.upstream),
+        dependencies=edges(
+            state, question, (c.delivery for c in fact.evidence), fact.upstream, examined
+        ),
         actor=fact.actor,
         role=fact.role,
         conclusion=fact.conclusion,
@@ -461,18 +533,73 @@ def _assess(state: ReviewState, fact: AssessmentRecorded) -> list[Reopen]:
         model=fact.model,
         prompt=fact.prompt,
         evidence_policy=fact.evidence_policy,
+        run_id=fact.run_id,
+        disposition=str(fact.disposition),
+        absence=fact.absence,
+        cache=fact.cache,
     )
     for upstream in fact.upstream:
         state.downstream[upstream] = state.downstream.get(upstream, frozenset()) | {
             fact.assessment_id
         }
-    superseded = state.current.get(question.key)
-    state.current[question.key] = fact.assessment_id
-    state.reopened.pop(question.key, None)
-    if superseded is None:
+    return _settle(state, question.key, fact, current, competing, policy)
+
+
+def _settle(
+    state: ReviewState,
+    key: str,
+    fact: AssessmentRecorded,
+    current: str | None,
+    competing: tuple[str, ...],
+    policy: Policy,
+) -> list[Reopen]:
+    """Decide what a new answer does to the question's current answer (EVD-04)."""
+    new = fact.assessment_id
+    if competing:  # already contested: every new answer joins until a reviewer adjudicates
+        state.conflicts[key] = (*competing, new)
         return []
-    step = f"{question.key} re-answered: {superseded} superseded by {fact.assessment_id}"
-    return propagate(state, [(superseded, (step,))], fact, state.snapshot)
+    state.reopened.pop(key, None)
+    if current is None:
+        state.current[key] = new
+        return []
+    if fact.supersedes == current:
+        state.current[key] = new
+        step = f"{key} re-answered: {current} superseded by {new}"
+        return _spread(state, [(current, (step,))], fact, policy)
+    if equivalent(state.assessments[current], fact):
+        state.current[key] = new  # agreement: dependents carry over to the newer answer
+        moved = state.downstream.pop(current, frozenset())
+        state.downstream[new] = state.downstream.get(new, frozenset()) | moved
+        return []
+    del state.current[key]
+    state.conflicts[key] = (current, new)
+    step = f"{key} has competing answers {current} and {new}"
+    return _spread(state, [(current, (step,))], fact, policy)
+
+
+def _spread(
+    state: ReviewState,
+    invalidated: list[tuple[str, tuple[str, ...]]],
+    fact: Fact,
+    policy: Policy,
+) -> list[Reopen]:
+    reopened, overflow = propagate(state, invalidated, fact, state.snapshot, policy.max_impact)
+    return reopened + (reopen_everything(state, fact, state.snapshot) if overflow else [])
+
+
+def _adjudicate(state: ReviewState, fact: AdjudicationRecorded) -> None:
+    competing = state.conflicts.get(fact.question)
+    _require(competing is not None, ErrorCode.NO_CONFLICT, fact, f"{fact.question} has no conflict")
+    assert competing is not None
+    _require(
+        fact.chosen in competing,
+        ErrorCode.UNKNOWN_ASSESSMENT,
+        fact,
+        f"{fact.chosen} is not one of {', '.join(competing)}",
+    )
+    del state.conflicts[fact.question]
+    state.current[fact.question] = fact.chosen
+    state.adjudications[fact.question] = fact
 
 
 def _cover(
@@ -544,6 +671,8 @@ _KINDS: dict[type[Fact], str] = {
     PlanRecorded: "plans",
     DeliveryRecorded: "deliveries",
     AssessmentRecorded: "assessments",
+    ManifestRevised: "manifests",
+    AdjudicationRecorded: "adjudications",
     CallStarted: "calls_started",
     CallEnded: "calls_ended",
 }

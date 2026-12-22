@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from lacunary.domain.facts import Citation
+from lacunary.domain.facts import Absence, Citation
 from lacunary.domain.metrics import Coverage
 from lacunary.domain.model import Completeness, Exclusion, Expected, Scope
 
@@ -30,6 +30,8 @@ class ReopenCode(StrEnum):
     FAMILY_CHANGED = "FAMILY_CHANGED"  # a family member changed and its reach is unknown
     RULE_AFFECTED = "RULE_AFFECTED"  # a reviewed dependency rule names this question
     UPSTREAM_CHANGED = "UPSTREAM_CHANGED"  # an answer this one relied on reopened or changed
+    EXAMINED_CHANGED = "EXAMINED_CHANGED"  # a document an absence certificate examined changed
+    IMPACT_BOUND = "IMPACT_BOUND"  # the impact set exceeded the policy bound; all answers reopen
 
 
 class DependencyKind(StrEnum):
@@ -51,6 +53,7 @@ class Dependency:
 
 
 class Operation(StrEnum):
+    ADJUDICATE = "adjudicate"  # competing current answers need a reviewer's decision
     RESOLVE_APPLICABILITY = "resolve_applicability"  # decide whether the question applies
     OBTAIN_MISSING = "obtain_missing"  # supply an expected document that is missing
     REPAIR_SOURCE = "repair_source"  # make an unreadable or partly parsed document usable
@@ -166,6 +169,8 @@ class Summary:
     unmapped_spans: int
     transition: Transition | None
     degraded: tuple[str, ...]  # open capture degradations, by event ID
+    conflicts: dict[str, tuple[str, ...]]  # questions with competing current answers
+    claimed: int  # units a client claimed to have read; unverified, never credited
     adverse: tuple[str, ...]  # current answers that found an issue; remediation is open
 
 
@@ -186,6 +191,10 @@ class AssessmentRecord:
     model: str | None = None
     prompt: str | None = None
     evidence_policy: str | None = None
+    run_id: str | None = None
+    disposition: str = "present"
+    absence: Absence | None = None
+    cache: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +212,11 @@ class Transition:
     questions_before: int
     questions_after: int
     reopened: tuple[str, ...]
+    unit_weight_before: int = 0
+    unit_weight_after: int = 0
+    question_weight_before: int = 0
+    question_weight_after: int = 0
+    impact_bound_reached: bool = False
 
 
 @dataclass(frozen=True, slots=True)

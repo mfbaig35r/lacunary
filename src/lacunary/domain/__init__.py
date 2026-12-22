@@ -2,6 +2,8 @@
 
 from lacunary.domain.errors import CATEGORIES, ErrorCategory, ErrorCode, Rejected
 from lacunary.domain.facts import (
+    Absence,
+    AdjudicationRecorded,
     AssessmentRecorded,
     CallEnded,
     CallStarted,
@@ -12,7 +14,9 @@ from lacunary.domain.facts import (
     DeliveryRecorded,
     Disposition,
     Fact,
+    ManifestDelta,
     ManifestPublished,
+    ManifestRevised,
     PlanRecorded,
     Provenance,
     RetrievalRecorded,
@@ -34,6 +38,7 @@ from lacunary.domain.model import (
     ParseState,
     Question,
     Scope,
+    SourceCheck,
     Span,
     Unit,
 )
@@ -59,6 +64,8 @@ __all__ = [
     "APPLICABILITY_BLOCKER",
     "CATEGORIES",
     "UNBOUND",
+    "Absence",
+    "AdjudicationRecorded",
     "Applicability",
     "AssessmentRecord",
     "AssessmentRecorded",
@@ -87,7 +94,9 @@ __all__ = [
     "Gap",
     "Inventory",
     "Manifest",
+    "ManifestDelta",
     "ManifestPublished",
+    "ManifestRevised",
     "NextAction",
     "ObjectiveCoverage",
     "Operation",
@@ -103,6 +112,7 @@ __all__ = [
     "RetrievalRecorded",
     "Scope",
     "SelectionRecorded",
+    "SourceCheck",
     "Span",
     "Status",
     "Summary",

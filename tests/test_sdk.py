@@ -37,9 +37,10 @@ def counter_ids() -> Callable[[str], str]:
 
 
 def _without_session_context(facts: list[Any]) -> list[Any]:
-    """The SDK stamps answers with the session's actor and role, which the fixture omits."""
+    """The SDK stamps answers with the session's actor, role and run, which the fixture omits."""
     return [
-        replace(f, actor=None, role=None) if isinstance(f, AssessmentRecorded) else f for f in facts
+        replace(f, actor=None, role=None, run_id=None) if isinstance(f, AssessmentRecorded) else f
+        for f in facts
     ]
 
 

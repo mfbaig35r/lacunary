@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
 
-from lacunary.domain import ChunkMapping, Span
+from lacunary.domain import Absence, ChunkMapping, Span
 
 
 class Mode(StrEnum):
@@ -39,6 +39,11 @@ class Handoff:
     partial: Sequence[str] = ()
     spans: Sequence[Span] = ()
     chunks: Sequence[str] = ()
+    claimed: bool = False
+    """True when this is the client's own claim of what it read, not an observed handoff. It is
+    recorded as unverified and earns no delivery credit (ARC-03)."""
+    cache: str | None = None
+    """Set when the answer came from a cache: no new delivery is recorded (OBS-04)."""
 
 
 class ChunkMap(Protocol):
@@ -63,6 +68,12 @@ class Assessment:
     """Assessment IDs of current answers this one relies on."""
     model: str | None = None
     prompt: str | None = None
+    supersedes: str | None = None
+    """The current answer this one deliberately replaces. A differing answer without it is a
+    conflict for a reviewer to adjudicate."""
+    absence: Absence | None = None
+    """For an "absent" disposition: the certificate. `cites` must list every examined unit."""
+    cache: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +88,7 @@ class Health:
     no_session: int = 0
     unknown_receipts: int = 0
     unresolved_chunks: int = 0
+    cache_hits: int = 0
     last_problem: str | None = None
     problems: tuple[str, ...] = field(default=(), repr=False)
 

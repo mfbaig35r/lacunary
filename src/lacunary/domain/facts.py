@@ -10,7 +10,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from lacunary.domain.model import Manifest, Scope, Span
+from lacunary.domain.model import (
+    Completeness,
+    DependencyRule,
+    Document,
+    Exclusion,
+    Expected,
+    Family,
+    Manifest,
+    Question,
+    Scope,
+    SourceCheck,
+    Span,
+    Unit,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,12 +52,44 @@ class ManifestPublished(Fact):
     manifest: Manifest
 
 
+@dataclass(frozen=True, slots=True)
+class ManifestDelta:
+    """Changes against the active snapshot's manifest (DB-02). Upserts replace members with the
+    same ID in place and append new ones; removals drop them. A field left as None keeps the base
+    value; a given value replaces it whole. Unchanged members are never restated."""
+
+    remove_documents: tuple[str, ...] = ()
+    upsert_documents: tuple[Document, ...] = ()
+    remove_units: tuple[str, ...] = ()
+    upsert_units: tuple[Unit, ...] = ()
+    remove_questions: tuple[str, ...] = ()
+    upsert_questions: tuple[Question, ...] = ()
+    completeness: Completeness | None = None
+    watermark: str | None = None
+    exclusions: tuple[Exclusion, ...] | None = None
+    expected: tuple[Expected, ...] | None = None
+    unenumerated: tuple[str, ...] | None = None
+    families: tuple[Family, ...] | None = None
+    rules: tuple[DependencyRule, ...] | None = None
+    checks: tuple[SourceCheck, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ManifestRevised(Fact):
+    """A new snapshot defined as a delta on the active one, which must be `base`."""
+
+    base: str
+    delta: ManifestDelta
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RetrievalRecorded(Fact):
     """References a retrieval returned to its caller, as unit refs, verbatim spans or both."""
 
     refs: tuple[str, ...]
     spans: tuple[Span, ...] = ()
+    cache: str | None = None
+    """Cache version and provenance when the result came from a cache (OBS-04)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -54,6 +99,7 @@ class SelectionRecorded(Fact):
     refs: tuple[str, ...]
     spans: tuple[Span, ...] = ()
     stage: str = "selection"
+    cache: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -67,6 +113,9 @@ class DeliveryRecorded(Fact):
     spans: tuple[Span, ...] = ()
     """Verbatim byte ranges the request carried. Spans are merged within this request only; a
     unit they cover completely counts as full, one they touch as partial (OBS-02)."""
+    verified: bool = True
+    """False for a client's own claim to have read something. A claim is kept but never credited:
+    only the component that observed the handoff can establish delivery (ARC-03)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -78,6 +127,8 @@ class CallStarted(Fact):
     operation: str
     target: str
     parent: str | None = None
+    logical: str | None = None  # the logical call this attempt belongs to (MOD-04)
+    root: str | None = None  # the outermost call, across subagents
     attempt: int = 1
     parameters: str | None = None
     """A sanitized reference to the call's parameters, never their content."""
@@ -98,10 +149,24 @@ class CallEnded(Fact):
     error_class: str | None = None
     returned: int | None = None  # references the call returned or delivered, when known
     truncated: bool = False
+    cache: str | None = None
 
 
 class Disposition(StrEnum):
     PRESENT = "present"
+    ABSENT = "absent"
+
+
+@dataclass(frozen=True, slots=True)
+class Absence:
+    """An absence certificate (EVD-03): what was expected, under which rule revision, and the
+    frozen set of documents examined. Every unit of those documents must be cited with a full
+    delivery; a search that found nothing is not evidence of absence."""
+
+    expected: str
+    rule: str
+    documents: tuple[str, ...]
+    exceptions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +194,22 @@ class AssessmentRecorded(Fact):
     """The review found an issue. The question still counts as analyzed; remediation is open."""
     model: str | None = None
     prompt: str | None = None
+    run_id: str | None = None  # the session's run, for run-only views (MET-05)
+    supersedes: str | None = None
+    """The current answer this one deliberately replaces. Without it, a differing answer to an
+    answered question is a conflict (EVD-04)."""
+    absence: Absence | None = None
+    cache: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AdjudicationRecorded(Fact):
+    """A reviewer resolves a conflict by choosing one of the competing answers (EVD-04)."""
+
+    question: str
+    chosen: str
+    rationale: str
+    actor: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

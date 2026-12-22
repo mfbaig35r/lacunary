@@ -48,6 +48,8 @@ def summarize(state: ReviewState) -> Summary:
         unmapped_spans=state.unmapped_spans,
         transition=state.transition,
         degraded=tuple(state.degraded),
+        conflicts={k: v for k, v in state.conflicts.items()},
+        claimed=len(state.claimed),
         adverse=tuple(sorted(k for k, a in state.current.items() if state.assessments[a].adverse)),
     )
 
@@ -111,6 +113,8 @@ def inventory(state: ReviewState) -> Inventory | None:
 def status(state: ReviewState, question: Question) -> Status:
     if question.blockers:
         return Status.BLOCKED
+    if question.key in state.conflicts:
+        return Status.CONFLICT
     if question.key in state.current:
         return Status.CURRENT
     if question.key in state.reopened:
@@ -144,10 +148,7 @@ def next_action(state: ReviewState) -> NextAction:
 
 def latest_delivery(state: ReviewState, unit: str) -> str | None:
     """The most recent delivery that carried `unit` in full, if any."""
-    for event_id, full in reversed(state.deliveries.items()):
-        if unit in full:
-            return event_id
-    return None
+    return state.latest_full.get(unit)
 
 
 def explain(state: ReviewState, key: str) -> Explanation:
@@ -177,6 +178,8 @@ def _gap(state: ReviewState, question: Question) -> Gap:
     reusable = tuple(ref for ref in question.requires if ref in state.delivered)
     if question.blockers:
         operation = _blocking_operation(state, question)
+    elif question.key in state.conflicts:
+        operation = Operation.ADJUDICATE
     elif missing:
         operation = Operation.DELIVER_UNITS
     else:
@@ -198,8 +201,18 @@ def _gap(state: ReviewState, question: Question) -> Gap:
         blockers=question.blockers,
         reopen=reopen,
         reason=_reason(state, question, operation, missing, reusable, reopen),
-        urgency="blocked" if question.blockers else "reopened" if reopen else "open",
-        estimated_work=None if question.blockers else (1 if missing else 0) + 1,
+        urgency="blocked"
+        if question.blockers
+        else "conflict"
+        if question.key in state.conflicts
+        else "reopened"
+        if reopen
+        else "open",
+        estimated_work=None
+        if question.blockers
+        else 1
+        if question.key in state.conflicts
+        else (1 if missing else 0) + 1,
     )
 
 
@@ -249,7 +262,13 @@ def _reason(
             f"{question.key} reopened at seq {reopen.seq} ({reopen.from_snapshot} to "
             f"{reopen.to_snapshot}): {_change(reopen)}."
         )
-    if operation in _BLOCKED_NEXT:
+    if operation is Operation.ADJUDICATE:
+        competing = ", ".join(state.conflicts[question.key])
+        parts.append(
+            f"{question.key} has competing answers ({competing}). Record an adjudication with a "
+            "rationale, or supersede one explicitly."
+        )
+    elif operation in _BLOCKED_NEXT:
         why = "; ".join(_describe_blocker(state, question, b) for b in question.blockers)
         parts.append(f"{question.key} is blocked: {why}. {_BLOCKED_NEXT[operation]}")
     elif operation is Operation.DELIVER_UNITS:

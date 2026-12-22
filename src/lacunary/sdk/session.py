@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 from lacunary.application import Receipt, build_report, render_markdown
 from lacunary.domain import (
     UNBOUND,
+    Absence,
+    AdjudicationRecorded,
     AssessmentRecord,
     AssessmentRecorded,
     CallEnded,
@@ -25,7 +27,9 @@ from lacunary.domain import (
     Explanation,
     Fact,
     Manifest,
+    ManifestDelta,
     ManifestPublished,
+    ManifestRevised,
     NextAction,
     PlanRecorded,
     Provenance,
@@ -103,6 +107,25 @@ class Session:
     ) -> Receipt:
         return self.record(self.assessment(question, cites, disposition))
 
+    def revise(self, delta: ManifestDelta, snapshot: str) -> Receipt:
+        """Activate a new snapshot as changes to the current one; unchanged members are not
+        restated."""
+        assert self.snapshot is not None, "revise needs an active snapshot; publish first"
+        fact = ManifestRevised(
+            event_id=self._id("event"),
+            scope=self.scope,
+            snapshot=snapshot,
+            base=self.snapshot,
+            delta=delta,
+        )
+        receipt = self.record(fact)
+        self.snapshot = snapshot
+        return receipt
+
+    def adjudicate(self, question: str, chosen: str, rationale: str) -> Receipt:
+        """Resolve competing answers by choosing one, with the reviewer's rationale."""
+        return self.record(self.adjudication(question, chosen, rationale))
+
     def record_selection(
         self, refs: Sequence[str] = (), spans: Sequence[Span] = (), stage: str = "selection"
     ) -> Receipt:
@@ -133,17 +156,24 @@ class Session:
 
     # Fact builders. `record(*facts)` commits several of them atomically.
 
-    def retrieval(self, refs: Sequence[str] = (), spans: Sequence[Span] = ()) -> RetrievalRecorded:
+    def retrieval(
+        self, refs: Sequence[str] = (), spans: Sequence[Span] = (), cache: str | None = None
+    ) -> RetrievalRecorded:
         return RetrievalRecorded(
             event_id=self._id("event"),
             scope=self.scope,
             snapshot=self._bound(),
             refs=tuple(refs),
             spans=tuple(spans),
+            cache=cache,
         )
 
     def selection(
-        self, refs: Sequence[str] = (), spans: Sequence[Span] = (), stage: str = "selection"
+        self,
+        refs: Sequence[str] = (),
+        spans: Sequence[Span] = (),
+        stage: str = "selection",
+        cache: str | None = None,
     ) -> SelectionRecorded:
         return SelectionRecorded(
             event_id=self._id("event"),
@@ -152,6 +182,7 @@ class Session:
             refs=tuple(refs),
             spans=tuple(spans),
             stage=stage,
+            cache=cache,
         )
 
     def delivery(
@@ -160,6 +191,7 @@ class Session:
         partial: Sequence[str] = (),
         boundary: str = "model",
         spans: Sequence[Span] = (),
+        verified: bool = True,
     ) -> DeliveryRecorded:
         return DeliveryRecorded(
             event_id=self._id("event"),
@@ -169,6 +201,7 @@ class Session:
             full=tuple(full),
             partial=tuple(partial),
             spans=tuple(spans),
+            verified=verified,
         )
 
     def answer(
@@ -186,6 +219,9 @@ class Session:
             adverse=answer.adverse,
             model=model,
             prompt=prompt,
+            supersedes=answer.supersedes,
+            absence=answer.absence,
+            cache=answer.cache,
         )
 
     def assessment(
@@ -200,6 +236,9 @@ class Session:
         adverse: bool = False,
         model: str | None = None,
         prompt: str | None = None,
+        supersedes: str | None = None,
+        absence: Absence | None = None,
+        cache: str | None = None,
     ) -> AssessmentRecorded:
         """An answer whose cited units are each linked to the latest delivery that carried them
         in full. A unit never delivered in full cannot be cited; the refusal is kept."""
@@ -231,6 +270,21 @@ class Session:
             adverse=adverse,
             model=model,
             prompt=prompt,
+            run_id=self.run_id,
+            supersedes=supersedes,
+            absence=absence,
+            cache=cache,
+        )
+
+    def adjudication(self, question: str, chosen: str, rationale: str) -> AdjudicationRecorded:
+        return AdjudicationRecorded(
+            event_id=self._id("event"),
+            scope=self.scope,
+            snapshot=self._bound(),
+            question=question,
+            chosen=chosen,
+            rationale=rationale,
+            actor=self.actor,
         )
 
     def call_started(
@@ -387,6 +441,12 @@ class AsyncSession:
         self, question: str, cites: Sequence[str], disposition: str = "present"
     ) -> Receipt:
         return self.sync.record_assessment(question, cites, disposition)
+
+    async def revise(self, delta: ManifestDelta, snapshot: str) -> Receipt:
+        return self.sync.revise(delta, snapshot)
+
+    async def adjudicate(self, question: str, chosen: str, rationale: str) -> Receipt:
+        return self.sync.adjudicate(question, chosen, rationale)
 
     async def record_selection(
         self, refs: Sequence[str] = (), spans: Sequence[Span] = (), stage: str = "selection"

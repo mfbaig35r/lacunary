@@ -122,7 +122,15 @@ class Stream:
             )
         )
 
-    def answer(self, key: str, unit: str, aid: str, upstream: tuple[str, ...] = ()) -> None:
+    def answer(
+        self,
+        key: str,
+        unit: str,
+        aid: str,
+        upstream: tuple[str, ...] = (),
+        supersedes: str | None = None,
+        conclusion: str | None = None,
+    ) -> None:
         delivery = f"D-{aid}"
         snapshot = self.state.snapshot
         assert snapshot is not None
@@ -146,6 +154,8 @@ class Stream:
                 disposition=Disposition.PRESENT,
                 evidence=(Citation(unit, delivery),),
                 upstream=upstream,
+                supersedes=supersedes,
+                conclusion=conclusion,
             ),
         )
 
@@ -230,7 +240,7 @@ def test_a_new_family_member_reopens_answers_about_the_family() -> None:
 
 def test_superseding_an_answer_reopens_what_relied_on_it() -> None:
     stream = answered()
-    stream.answer("Qb", "U05a", "A-b2")
+    stream.answer("Qb", "U05a", "A-b2", supersedes="A-b")
     assert stream.state.current["Qb"] == "A-b2"
     assert stream.state.reopened["Qs"].path[0] == "Qb re-answered: A-b superseded by A-b2"
     assert "Qt" in stream.state.reopened

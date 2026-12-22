@@ -115,14 +115,19 @@ class Review:
         chunks: Callable[[Any], Sequence[str]] | None = None,
         chunk_map: ChunkMap | None = None,
         params: Callable[..., str] | None = None,
+        cache: Callable[[Any], str | None] | None = None,
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
         """Record what a retrieval returned to its caller. Give exactly one selector: unit
         `refs`, verbatim `spans`, or host `chunks` resolved through `chunk_map`. `params`, if
-        given, receives the call's arguments and returns a sanitized reference to them."""
+        given, receives the call's arguments and returns a sanitized reference to them. `cache`
+        returns the cache version when the result came from a cache."""
         select = self._selector("retrieve", refs, spans, chunks, chunk_map)
 
         def observe(session: Session, call: Call) -> list[Fact]:
-            return [session.retrieval(*select(call.response))]
+            hit = cache(call.response) if cache else None
+            if hit:
+                self._count(cache_hits=1)
+            return [session.retrieval(*select(call.response), cache=hit)]
 
         return self._decorator("retrieve", observe, _Details(params))
 
@@ -162,12 +167,19 @@ class Review:
                 self._count(unknown_receipts=1)
                 self._signal("unknown_receipt", f"no confirmed spans for call {call.call_id}")
                 return []
+            if handoff.cache is not None:  # an answer cache hit delivers nothing new (OBS-04)
+                self._count(cache_hits=1)
+                return []
             located = list(handoff.spans)
             if handoff.chunks:
                 if chunk_map is None:
                     raise ValueError("a Handoff with chunks needs submit(chunk_map=...)")
                 located += self._resolve(chunk_map, handoff.chunks)
-            return [session.delivery(handoff.full, handoff.partial, boundary, located)]
+            return [
+                session.delivery(
+                    handoff.full, handoff.partial, boundary, located, verified=not handoff.claimed
+                )
+            ]
 
         return self._decorator("submit", observe, _Details(params, model))
 

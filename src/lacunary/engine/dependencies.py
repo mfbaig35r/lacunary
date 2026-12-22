@@ -19,9 +19,11 @@ from collections import deque
 from collections.abc import Iterable
 
 from lacunary.domain import (
+    AssessmentRecord,
     Dependency,
     DependencyKind,
     DependencyRule,
+    Document,
     Fact,
     Manifest,
     Question,
@@ -97,12 +99,17 @@ def propagate(
     invalidated: Iterable[tuple[str, tuple[str, ...]]],
     fact: Fact,
     prior_snapshot: str | None,
-) -> list[Reopen]:
-    """Reopen every current answer that relied, directly or transitively, on an invalidated one."""
+    limit: int,
+) -> tuple[list[Reopen], bool]:
+    """Reopen every current answer that relied, directly or transitively, on an invalidated one.
+    Returns the reopenings and whether the traversal hit `limit`. A caller that sees True must
+    treat the impact set as unbounded, never as the partial list (DEP-03)."""
     queue = deque(invalidated)
     visited = {assessment_id for assessment_id, _ in queue}
     reopened: list[Reopen] = []
     while queue:
+        if len(visited) > limit:
+            return reopened, True
         upstream, path = queue.popleft()
         for child in sorted(state.downstream.get(upstream, ())):
             if child in visited:
@@ -127,11 +134,53 @@ def propagate(
             state.reopened[key] = reopen
             reopened.append(reopen)
             queue.append((child, child_path))
+    return reopened, False
+
+
+def reopen_everything(state: ReviewState, fact: Fact, prior_snapshot: str | None) -> list[Reopen]:
+    """The impact bound was reached: reopen every current answer for review rather than trust a
+    truncated impact set."""
+    reopened = []
+    for key, assessment_id in list(state.current.items()):
+        del state.current[key]
+        reopen = Reopen(
+            question=key,
+            prior_assessment=assessment_id,
+            codes=(ReopenCode.IMPACT_BOUND,),
+            seq=fact.seq,
+            from_snapshot=prior_snapshot,
+            to_snapshot=fact.snapshot,
+            removed_units=(),
+            added_units=(),
+            path=("the impact of this change exceeded the policy bound; review every answer",),
+        )
+        state.reopened[key] = reopen
+        reopened.append(reopen)
     return reopened
 
 
+def examined_changes(
+    record: AssessmentRecord, before: dict[str, Document], after: dict[str, Document]
+) -> list[str]:
+    """For an absence answer, the examined documents that changed or disappeared."""
+    if record.absence is None:
+        return []
+    found = []
+    for doc_id in record.absence.documents:
+        was, now = before.get(doc_id), after.get(doc_id)
+        if now is None:
+            found.append(f"examined {doc_id} is no longer supplied")
+        elif was is not None and (was.rev, was.state) != (now.rev, now.state):
+            found.append(f"examined {doc_id} changed to {now.rev} ({now.state})")
+    return found
+
+
 def edges(
-    state: ReviewState, question: Question, deliveries: Iterable[str], upstream: Iterable[str]
+    state: ReviewState,
+    question: Question,
+    deliveries: Iterable[str],
+    upstream: Iterable[str],
+    examined: Iterable[str] = (),
 ) -> tuple[Dependency, ...]:
     """Typed edges from a new assessment to everything it relies on, including family members
     that are expected but missing."""
@@ -149,5 +198,7 @@ def edges(
             found.append(Dependency(DependencyKind.EXPECTED, member))
         else:
             found.append(Dependency(DependencyKind.DOCUMENT, f"{member}@{doc.rev}"))
+    for doc_id in examined:
+        found.append(Dependency(DependencyKind.DOCUMENT, f"{doc_id}@{state.documents[doc_id].rev}"))
     found += [Dependency(DependencyKind.ASSESSMENT, a) for a in upstream]
     return tuple(found)

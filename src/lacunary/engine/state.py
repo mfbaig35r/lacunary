@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from lacunary.domain import (
+    AdjudicationRecorded,
     AssessmentRecord,
     CallStarted,
     CaptureDegraded,
@@ -50,10 +51,14 @@ class ReviewState:
     delivered: set[str] = field(default_factory=set)
     partially_delivered: set[str] = field(default_factory=set)  # diagnostics only, never credit
     deliveries: dict[str, frozenset[str]] = field(default_factory=dict)
+    latest_full: dict[str, str] = field(default_factory=dict)  # index: unit -> latest delivery
+    claimed: set[str] = field(default_factory=set)  # client claims of reading; never credit
 
     assessments: dict[str, AssessmentRecord] = field(default_factory=dict)
     current: dict[str, str] = field(default_factory=dict)
     reopened: dict[str, Reopen] = field(default_factory=dict)
+    conflicts: dict[str, tuple[str, ...]] = field(default_factory=dict)  # competing answers
+    adjudications: dict[str, AdjudicationRecorded] = field(default_factory=dict)
     downstream: dict[str, frozenset[str]] = field(default_factory=dict)  # reverse upstream index
     transition: Transition | None = None
 
@@ -85,9 +90,13 @@ class ReviewState:
             delivered=set(self.delivered),
             partially_delivered=set(self.partially_delivered),
             deliveries=dict(self.deliveries),
+            latest_full=dict(self.latest_full),
+            claimed=set(self.claimed),
             assessments=dict(self.assessments),
             current=dict(self.current),
             reopened=dict(self.reopened),
+            conflicts=dict(self.conflicts),
+            adjudications=dict(self.adjudications),
             downstream=dict(self.downstream),
             transition=self.transition,
             activity=dict(self.activity),

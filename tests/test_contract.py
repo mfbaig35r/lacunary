@@ -142,3 +142,18 @@ def test_stored_bodies_validate_with_their_family_version() -> None:
 
     for event in EVENTS:
         validate_record(_json.loads(encode_record(decode(event), CURRENT_PROFILE)))
+
+
+def test_schema_file_is_generated_from_the_build_script() -> None:
+    import importlib.util
+
+    from tests.support import ROOT
+
+    spec = importlib.util.spec_from_file_location(
+        "build", ROOT / "scripts" / "build_fact_schema.py"
+    )
+    assert spec is not None and spec.loader is not None
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    shipped = (ROOT / "src" / "lacunary" / "contracts" / "fact.schema.json").read_text()
+    assert shipped == build.render(), "run: uv run python scripts/build_fact_schema.py"

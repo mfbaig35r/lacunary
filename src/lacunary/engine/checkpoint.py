@@ -15,6 +15,8 @@ from dataclasses import asdict
 from typing import Any, TypeVar
 
 from lacunary.domain import (
+    Absence,
+    AdjudicationRecorded,
     AssessmentRecord,
     CallStarted,
     CaptureDegraded,
@@ -108,6 +110,9 @@ def _encode_state(s: ReviewState) -> dict[str, Any]:
         "open_calls": [encode_fact(f) for f in s.open_calls.values()],
         "degraded": [encode_fact(f) for f in s.degraded.values()],
         "last_plan": None if s.last_plan is None else encode_fact(s.last_plan),
+        "conflicts": [[key, list(ids)] for key, ids in s.conflicts.items()],
+        "adjudications": [encode_fact(f) for f in s.adjudications.values()],
+        "claimed": sorted(s.claimed),
     }
 
 
@@ -137,7 +142,15 @@ def _decode_state(b: Mapping[str, Any]) -> ReviewState:
         open_calls={f.call_id: f for f in _facts(b["open_calls"], CallStarted)},
         degraded={f.event_id: f for f in _facts(b["degraded"], CaptureDegraded)},
         last_plan=_facts([plan], PlanRecorded)[0] if plan else None,
+        conflicts={key: tuple(ids) for key, ids in b.get("conflicts", [])},
+        adjudications={
+            f.question: f for f in _facts(b.get("adjudications", []), AdjudicationRecorded)
+        },
+        claimed=set(b.get("claimed", [])),
     )
+    for event_id, units in state.deliveries.items():  # engine-local index, rebuilt in order
+        for unit in units:
+            state.latest_full[unit] = event_id
     if b["manifest"] is not None:
         bind_membership(state, decode_manifest(b["manifest"]))
     return state
@@ -150,6 +163,15 @@ def _assessment(a: Mapping[str, Any]) -> AssessmentRecord:
             "evidence": tuple(Citation(**c) for c in a["evidence"]),
             "dependencies": tuple(
                 Dependency(DependencyKind(d["kind"]), d["target"]) for d in a["dependencies"]
+            ),
+            "absence": None
+            if a.get("absence") is None
+            else Absence(
+                **{
+                    **a["absence"],
+                    "documents": tuple(a["absence"]["documents"]),
+                    "exceptions": tuple(a["absence"]["exceptions"]),
+                }
             ),
         }
     )

@@ -33,6 +33,8 @@ PROFILES = (LOCAL_PROFILE, JCS_PROFILE)
 
 FAMILY_VERSIONS: dict[str, tuple[int, int]] = {
     "manifest.published": (1, 0),
+    "manifest.revised": (1, 0),
+    "adjudication.recorded": (1, 0),
     "retrieval.recorded": (1, 0),
     "selection.recorded": (1, 0),
     "delivery.recorded": (1, 0),

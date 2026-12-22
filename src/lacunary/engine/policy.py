@@ -12,6 +12,8 @@ class Policy:
     """The one boundary at which delivery counts. Per-boundary coverage arrives with gate B."""
     max_batch: int = 10_000
     """Largest batch apply_batch accepts, so every call has a bounded cost (ARC-02)."""
+    max_impact: int = 100_000
+    """Most answers one change may reopen by traversal; beyond it, every answer reopens (DEP-03)."""
 
 
 DEFAULT_POLICY = Policy()
