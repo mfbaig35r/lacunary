@@ -7,6 +7,7 @@ file is created readable by its owner only. SQLite does not encrypt it.
 
 from __future__ import annotations
 
+import getpass
 import hashlib
 import json
 import os
@@ -75,6 +76,21 @@ _MIGRATIONS = (
     ALTER TABLE events ADD COLUMN run_id TEXT;
     ALTER TABLE events ADD COLUMN producer TEXT;
     """,
+    f"""
+    ALTER TABLE streams ADD COLUMN policy TEXT;
+    ALTER TABLE events ADD COLUMN role TEXT;
+    CREATE TABLE checkpoints (
+        {_SCOPE},
+        seq INTEGER NOT NULL,
+        engine TEXT NOT NULL,
+        head_digest TEXT NOT NULL,
+        body BLOB NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY ({_SCOPE_KEY}, seq, engine),
+        FOREIGN KEY ({_SCOPE_KEY}) REFERENCES streams ({_SCOPE_KEY})
+    );
+    CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    """,
 )
 
 
@@ -84,6 +100,22 @@ class Busy(RuntimeError):
 
 class UnsupportedSchema(RuntimeError):
     pass
+
+
+class InsecureStore(PermissionError):
+    """The database file is readable or writable by other users (SEC-01)."""
+
+
+class OwnerMismatch(PermissionError):
+    """The store belongs to another owner."""
+
+
+@dataclass(frozen=True, slots=True)
+class Checkpoint:
+    seq: int
+    engine: str
+    head_digest: str
+    body: bytes
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,9 +154,26 @@ def record_digest(scope: Scope, seq: int, prev_digest: str, body: str) -> str:
 
 
 class SqliteStore:
-    def __init__(self, path: str | Path, *, busy_timeout_ms: int = 5000) -> None:
-        if str(path) != ":memory:" and not Path(path).exists():
-            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+    """A local store has one owner, recorded when it is created. A file other users can read or
+    write is refused unless `allow_shared` says the host has protected it some other way."""
+
+    def __init__(
+        self,
+        path: str | Path,
+        *,
+        busy_timeout_ms: int = 5000,
+        owner: str | None = None,
+        allow_shared: bool = False,
+    ) -> None:
+        if str(path) != ":memory:":
+            if not Path(path).exists():
+                os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+            mode = Path(path).stat().st_mode
+            if mode & 0o077 and not allow_shared:
+                raise InsecureStore(
+                    f"{path} is accessible to other users (mode {oct(mode & 0o777)}); "
+                    "restrict it to its owner, for example with chmod 600"
+                )
         self._conn = sqlite3.connect(
             path, isolation_level=None, check_same_thread=False, timeout=busy_timeout_ms / 1000
         )
@@ -133,6 +182,60 @@ class SqliteStore:
         self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.execute("PRAGMA synchronous = FULL")
         self._migrate()
+        self.owner = self._claim(owner or getpass.getuser())
+
+    def _claim(self, owner: str) -> str:
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM store_meta WHERE key = 'owner'").fetchone()
+            if row is None:
+                self._conn.execute(
+                    "INSERT INTO store_meta (key, value) VALUES ('owner', ?)", (owner,)
+                )
+                return owner
+        if row[0] != owner:
+            raise OwnerMismatch(f"this store belongs to {row[0]}, not {owner}")
+        return str(row[0])
+
+    def save_checkpoint(self, scope: Scope, checkpoint: Checkpoint, at: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                f"INSERT OR REPLACE INTO checkpoints ({_SCOPE_KEY}, seq, engine, head_digest, body,"
+                " created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    *_key(scope),
+                    checkpoint.seq,
+                    checkpoint.engine,
+                    checkpoint.head_digest,
+                    checkpoint.body,
+                    at,
+                ),
+            )
+
+    def latest_checkpoint(self, scope: Scope, engine: str) -> Checkpoint | None:
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT seq, head_digest, body FROM checkpoints WHERE {_WHERE} AND engine = ?"
+                " ORDER BY seq DESC LIMIT 1",
+                (*_key(scope), engine),
+            ).fetchone()
+        return None if row is None else Checkpoint(row[0], engine, row[1], bytes(row[2]))
+
+    def digest_at(self, scope: Scope, seq: int) -> str | None:
+        """The digest of the record at `seq`, or the genesis marker at 0."""
+        if seq == 0:
+            return GENESIS
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT digest FROM events WHERE {_WHERE} AND seq = ?", (*_key(scope), seq)
+            ).fetchone()
+        return None if row is None else str(row[0])
+
+    def policy(self, scope: Scope) -> str | None:
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT policy FROM streams WHERE {_WHERE}", _key(scope)
+            ).fetchone()
+        return None if row is None else row[0]
 
     def close(self) -> None:
         self._conn.close()
@@ -233,8 +336,8 @@ class StreamWriter:
             digest = record_digest(self._scope, fact.seq, prev, body)
             self._conn.execute(
                 f"INSERT INTO events ({_SCOPE_KEY}, seq, event_id, event_type, body, digest,"
-                " prev_digest, command_key, recorded_at, actor, run_id, producer)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " prev_digest, command_key, recorded_at, actor, run_id, producer, role)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     *_key(self._scope),
                     fact.seq,
@@ -248,6 +351,7 @@ class StreamWriter:
                     provenance.actor,
                     provenance.run_id,
                     provenance.producer,
+                    provenance.role,
                 ),
             )
             prev = digest
@@ -263,6 +367,17 @@ class StreamWriter:
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
             (*_key(self._scope), key, digest, canonical(receipt).decode(), at),
         )
+
+    def bind_policy(self, revision: str) -> str:
+        """Bind the stream to a policy revision on first write; return the bound revision."""
+        self._conn.execute(
+            f"UPDATE streams SET policy = ? WHERE {_WHERE} AND policy IS NULL",
+            (revision, *_key(self._scope)),
+        )
+        (bound,) = self._conn.execute(
+            f"SELECT policy FROM streams WHERE {_WHERE}", _key(self._scope)
+        ).fetchone()
+        return str(bound)
 
     def save_projection(self, projection: Any) -> None:
         self._conn.execute(

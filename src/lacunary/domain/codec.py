@@ -216,7 +216,7 @@ def decode_manifest(payload: Mapping[str, Any]) -> Manifest:
             )
             for d in payload["documents"]
         ),
-        units=tuple(Unit(**u) for u in payload["units"]),
+        units=tuple(Unit(**_weighted(u)) for u in payload["units"]),
         questions=tuple(
             Question(
                 key=q["id"],
@@ -224,7 +224,7 @@ def decode_manifest(payload: Mapping[str, Any]) -> Manifest:
                 objective=q["objective"],
                 requires=tuple(q["requires"]),
                 blocked_by=tuple(q["blocked_by"]),
-                weight=q["weight"],
+                **{k: v for k, v in _weighted(q).items() if k in ("weight", "weight_basis")},
                 applicability=Applicability(q.get("applicability", "applicable")),
                 applicability_reason=q.get("applicability_reason"),
             )
@@ -252,6 +252,8 @@ def _encode_question(q: Question) -> dict[str, Any]:
         "blocked_by": list(q.blocked_by),
         "weight": q.weight,
     }
+    if q.weight_basis is not None:
+        row["weight_basis"] = q.weight_basis
     if q.applicability is not Applicability.APPLICABLE:
         row["applicability"] = str(q.applicability)
     if q.applicability_reason is not None:
@@ -298,6 +300,13 @@ def _encode_spans(spans: tuple[Span, ...]) -> dict[str, Any]:
 
 def _decode_spans(payload: Mapping[str, Any]) -> tuple[Span, ...]:
     return tuple(Span(**s) for s in payload.get("spans", ()))
+
+
+def _weighted(row: Mapping[str, Any]) -> dict[str, Any]:
+    """An unspecified weight resolves to one, marked as a default rather than a decision."""
+    if "weight" in row:
+        return dict(row)
+    return {**row, "weight": 1, "weight_basis": "default"}
 
 
 def _drop_empty(row: dict[str, Any]) -> dict[str, Any]:

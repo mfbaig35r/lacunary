@@ -323,6 +323,7 @@ def test_first_schema_upgrades_in_place(tmp_path: Path) -> None:
     db = tmp_path / "old.db"
     with sqlite3.connect(db) as raw:
         raw.executescript(f"{_MIGRATIONS[0]}; PRAGMA user_version = 1;")
+    db.chmod(0o600)
     SqliteStore(db).close()
     with sqlite3.connect(db) as raw:
         (version,) = raw.execute("PRAGMA user_version").fetchone()

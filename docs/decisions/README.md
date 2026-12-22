@@ -18,3 +18,4 @@ Outcomes that change architecture, data handling, scoring or cost (DECIS-01). Pr
 | [0012. Full delivery from byte spans, merged within one request](0012-span-coverage.md) | Accepted |
 | [0013. Three ways an answer reopens, each with a reason path](0013-dependency-invalidation.md) | Provisional, awaiting owner review |
 | [0014. Degradation markers in observe mode; identity only from the session](0014-capture-markers-and-trusted-context.md) | Provisional, awaiting owner review |
+| [0015. Engine policy, checkpoints and local store ownership](0015-policy-checkpoints-and-ownership.md) | Accepted |

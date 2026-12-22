@@ -12,8 +12,17 @@ from typing import Any
 from lacunary.application.projection import projection
 from lacunary.domain import ErrorCode, Fact, Provenance, Rejected, Scope
 from lacunary.domain.codec import canonical, encode_fact, encode_scope
-from lacunary.engine import ReviewState, apply_batch
-from lacunary.stores import GENESIS, SqliteStore, StreamWriter, record_digest
+from lacunary.engine import (
+    DEFAULT_POLICY,
+    IncompatibleCheckpoint,
+    Policy,
+    ReviewState,
+    apply_batch,
+    restore,
+    snapshot,
+)
+from lacunary.engine.checkpoint import ENGINE
+from lacunary.stores import GENESIS, Checkpoint, SqliteStore, StreamWriter, record_digest
 
 Clock = Callable[[], datetime]
 
@@ -69,10 +78,15 @@ class Ledger:
     """One local ledger over a store. Keeps each scope's current state in memory and catches up
     from the store inside every write, so a second writer on the same file is never overwritten."""
 
-    def __init__(self, store: SqliteStore, clock: Clock = utc_now) -> None:
+    def __init__(
+        self, store: SqliteStore, clock: Clock = utc_now, policy: Policy = DEFAULT_POLICY
+    ) -> None:
         self._store = store
         self._clock = clock
+        self.policy = policy
         self._states: dict[Scope, ReviewState] = {}
+        self.restored_from: dict[Scope, str] = {}
+        """How each scope's state was first loaded: from a checkpoint, or by full replay."""
 
     def submit(
         self,
@@ -87,13 +101,20 @@ class Ledger:
         at = self._clock().isoformat()
         try:
             with self._store.write(scope) as writer:
+                bound = writer.bind_policy(self.policy.revision)
+                if bound != self.policy.revision:
+                    raise Rejected(
+                        ErrorCode.POLICY_MISMATCH,
+                        None,
+                        f"the stream was written under {bound}, not {self.policy.revision}",
+                    )
                 prior = writer.command(command_key)
                 if prior is not None:
                     if prior.digest != digest:
                         raise Rejected(ErrorCode.IDEMPOTENCY_CONFLICT, None, command_key)
                     return Receipt.from_json(prior.receipt, replayed=True)
                 state = self._catch_up(scope, writer)
-                applied = apply_batch(state, _sequence(state, facts))
+                applied = apply_batch(state, _sequence(state, facts), self.policy)
                 new = _accepted_facts(applied.state, applied.accepted)
                 head_digest = writer.append(new, command_key, at, provenance or Provenance())
                 receipt = Receipt(
@@ -125,17 +146,53 @@ class Ledger:
         """Current state, or the state as of a committed position, rebuilt from the ledger alone."""
         head = self._store.head(scope).head
         if as_of is None:
-            cached = self._states.get(scope, ReviewState(scope=scope))
+            cached = self._states.get(scope) or self._load(scope)
             if cached.head != head:
                 start = cached if cached.head < head else ReviewState(scope=scope)
                 tail = self._store.events(scope, after=start.head)
-                cached = apply_batch(start, [r.fact for r in tail]).state
-                self._states[scope] = cached
+                cached = self._replay(start, [r.fact for r in tail])
+            self._states[scope] = cached
             return cached
         if not 0 <= as_of <= head:
             raise Rejected(ErrorCode.UNAVAILABLE_POSITION, None, f"{as_of} is past head {head}")
         facts = [r.fact for r in self._store.events(scope, upto=as_of)]
-        return apply_batch(ReviewState(scope=scope), facts).state
+        return self._replay(ReviewState(scope=scope), facts)
+
+    def checkpoint(self, scope: Scope) -> int:
+        """Persist a checkpoint of the current state; returns the position it covers."""
+        state = self.state(scope)
+        digest = self._store.digest_at(scope, state.head)
+        assert digest is not None
+        body = snapshot(state, self.policy)
+        self._store.save_checkpoint(
+            scope, Checkpoint(state.head, ENGINE, digest, body), self._clock().isoformat()
+        )
+        return state.head
+
+    def _load(self, scope: Scope) -> ReviewState:
+        """Cold start: the latest checkpoint whose position still matches the ledger, else a
+        full replay. Either way the result is the state the ledger's facts define."""
+        saved = self._store.latest_checkpoint(scope, ENGINE)
+        if saved is not None:
+            try:
+                if self._store.digest_at(scope, saved.seq) != saved.head_digest:
+                    raise IncompatibleCheckpoint("the ledger at its position has changed")
+                state = restore(saved.body, self.policy)
+                self.restored_from[scope] = f"checkpoint at {saved.seq}"
+                return state
+            except IncompatibleCheckpoint as reason:
+                self.restored_from[scope] = (
+                    f"full replay; checkpoint at {saved.seq} refused: {reason}"
+                )
+                return ReviewState(scope=scope)
+        self.restored_from[scope] = "full replay"
+        return ReviewState(scope=scope)
+
+    def _replay(self, state: ReviewState, facts: list[Fact]) -> ReviewState:
+        step = self.policy.max_batch
+        for start in range(0, len(facts), step):
+            state = apply_batch(state, facts[start : start + step], self.policy).state
+        return state
 
     def facts(self, scope: Scope, upto: int | None = None) -> list[Fact]:
         return [r.fact for r in self._store.events(scope, upto=upto)]
@@ -162,7 +219,7 @@ class Ledger:
             if (head.head, head.digest) != (position, prev):
                 problems.append(f"stream head {head.head} does not match the log at {position}")
             else:
-                rebuilt = apply_batch(ReviewState(scope=scope), self.facts(scope)).state
+                rebuilt = self._replay(ReviewState(scope=scope), self.facts(scope))
                 if head.projection is not None and head.projection != projection(rebuilt):
                     problems.append(f"stored projection differs from replay at {position}")
         return Verification("failed" if problems else "local", position, tuple(problems))
@@ -173,7 +230,7 @@ class Ledger:
         if state.head > head:
             state = ReviewState(scope=scope)
         if state.head < head:
-            state = apply_batch(state, [r.fact for r in writer.events_after(state.head)]).state
+            state = self._replay(state, [r.fact for r in writer.events_after(state.head)])
         return state
 
 

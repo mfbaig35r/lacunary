@@ -3,8 +3,11 @@
 from lacunary.stores.sqlite import (
     GENESIS,
     Busy,
+    Checkpoint,
     CommandRecord,
     EventRecord,
+    InsecureStore,
+    OwnerMismatch,
     SqliteStore,
     StreamHead,
     StreamWriter,
@@ -15,8 +18,11 @@ from lacunary.stores.sqlite import (
 __all__ = [
     "GENESIS",
     "Busy",
+    "Checkpoint",
     "CommandRecord",
     "EventRecord",
+    "InsecureStore",
+    "OwnerMismatch",
     "SqliteStore",
     "StreamHead",
     "StreamWriter",

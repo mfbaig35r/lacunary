@@ -39,9 +39,8 @@ from lacunary.domain.model import (
     Unit,
 )
 from lacunary.engine.dependencies import direct_reasons, edges, family_changes, propagate
+from lacunary.engine.policy import DEFAULT_POLICY, Policy
 from lacunary.engine.state import ReviewState
-
-MODEL_BOUNDARY = "model"
 
 T = TypeVar("T")
 
@@ -56,16 +55,23 @@ class Applied:
     reopened: tuple[Reopen, ...]
 
 
-def apply_batch(state: ReviewState, facts: Iterable[Fact]) -> Applied:
-    """Apply ordered facts atomically. Raises `Rejected` and leaves `state` untouched if any fact
-    is invalid. An exact retry of an accepted fact is skipped, not re-applied."""
+def apply_batch(
+    state: ReviewState, facts: Iterable[Fact], policy: Policy = DEFAULT_POLICY
+) -> Applied:
+    """Apply ordered facts atomically under a policy. Raises `Rejected` and leaves `state`
+    untouched if any fact is invalid. An exact retry of an accepted fact is skipped."""
+    facts = list(facts)
+    if len(facts) > policy.max_batch:
+        raise Rejected(
+            ErrorCode.BATCH_TOO_LARGE, None, f"{len(facts)} facts exceed {policy.max_batch}"
+        )
     nxt = state.copy()
     accepted: list[str] = []
     deduplicated: list[str] = []
     reopened: list[Reopen] = []
     for fact in facts:
         if _admit(nxt, fact):
-            reopened.extend(_apply(nxt, fact))
+            reopened.extend(_apply(nxt, fact, policy))
             kind = _KINDS[type(fact)]
             nxt.activity[kind] = nxt.activity.get(kind, 0) + 1
             nxt.seen[fact.event_id] = fact
@@ -109,7 +115,7 @@ def _admit(state: ReviewState, fact: Fact) -> bool:
     return True
 
 
-def _apply(state: ReviewState, fact: Fact) -> list[Reopen]:
+def _apply(state: ReviewState, fact: Fact, policy: Policy) -> list[Reopen]:
     match fact:
         case ManifestPublished():
             return _publish(state, fact)
@@ -118,7 +124,7 @@ def _apply(state: ReviewState, fact: Fact) -> list[Reopen]:
         case SelectionRecorded():
             _select(state, fact)
         case DeliveryRecorded():
-            _deliver(state, fact)
+            _deliver(state, fact, policy)
         case AssessmentRecorded():
             return _assess(state, fact)
         case CallStarted():
@@ -210,13 +216,20 @@ def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
     state.transition = _transition(state, fact, manifest, units, questions, reopened)
 
     state.snapshot = fact.snapshot
+    bind_membership(state, manifest)
+    return reopened
+
+
+def bind_membership(state: ReviewState, manifest: Manifest) -> None:
+    """Derive the active snapshot's eligible membership from its manifest."""
     state.manifest = manifest
-    state.documents, state.units, state.questions = documents, units, questions
+    state.documents = {d.id: d for d in manifest.documents}
+    state.units = {u.ref: u for u in manifest.units}
+    state.questions = {q.key: q for q in manifest.questions if q.eligible}
     state.spanned_units = {}
     for unit in manifest.units:
         if unit.spanned:
             state.spanned_units[unit.doc] = (*state.spanned_units.get(unit.doc, ()), unit)
-    return reopened
 
 
 def _check_offsets(manifest: Manifest, documents: dict[str, Document], fact: Fact) -> None:
@@ -378,9 +391,9 @@ def _select(state: ReviewState, fact: SelectionRecorded) -> None:
     state.unmapped_spans += unmapped
 
 
-def _deliver(state: ReviewState, fact: DeliveryRecorded) -> None:
+def _deliver(state: ReviewState, fact: DeliveryRecorded, policy: Policy) -> None:
     full, partial = set(fact.full), set(fact.partial)
-    _require(fact.boundary == MODEL_BOUNDARY, ErrorCode.UNSUPPORTED_BOUNDARY, fact, fact.boundary)
+    _require(fact.boundary == policy.boundary, ErrorCode.UNSUPPORTED_BOUNDARY, fact, fact.boundary)
     _require(not full & partial, ErrorCode.AMBIGUOUS_SPANS, fact, "unit both full and partial")
     if fact.snapshot == UNBOUND:  # observed, never citable
         state.unbound_refs.update(full | partial)

@@ -99,7 +99,9 @@ class Unit:
     ref: str
     doc: str
     rev: str
-    weight: int
+    weight: int = 1
+    weight_basis: str | None = None
+    """What resolved the weight: category, materiality, an override, or "default" (MET-03)."""
     start: int | None = None
     end: int | None = None
     locator: str | None = None
@@ -147,7 +149,8 @@ class Question:
     objective: str
     requires: tuple[str, ...]
     blocked_by: tuple[str, ...]
-    weight: int
+    weight: int = 1
+    weight_basis: str | None = None
     applicability: Applicability = Applicability.APPLICABLE
     applicability_reason: str | None = None
 

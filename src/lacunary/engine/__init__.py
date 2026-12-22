@@ -3,6 +3,8 @@
 No network, SQL, clocks or implicit randomness. A native engine must satisfy the same contract.
 """
 
+from lacunary.engine.checkpoint import IncompatibleCheckpoint, restore, snapshot
+from lacunary.engine.policy import DEFAULT_POLICY, Policy
 from lacunary.engine.queries import (
     explain,
     inventory,
@@ -17,7 +19,10 @@ from lacunary.engine.state import ReviewState
 from lacunary.engine.transitions import Applied, apply_batch
 
 __all__ = [
+    "DEFAULT_POLICY",
     "Applied",
+    "IncompatibleCheckpoint",
+    "Policy",
     "ReviewState",
     "apply_batch",
     "explain",
@@ -26,6 +31,8 @@ __all__ = [
     "next_action",
     "objective_coverage",
     "rank",
+    "restore",
+    "snapshot",
     "status",
     "summarize",
 ]
