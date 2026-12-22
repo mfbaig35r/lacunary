@@ -424,6 +424,8 @@ def _gap(gap: Gap) -> dict[str, Any]:
         "reusable_units": list(gap.reusable_units),
         "blockers": list(gap.blockers),
         "reason": gap.reason,
+        "urgency": gap.urgency,
+        "estimated_work": gap.estimated_work,
     }
 
 

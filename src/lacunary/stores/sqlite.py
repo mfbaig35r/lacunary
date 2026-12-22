@@ -240,6 +240,17 @@ class SqliteStore:
     def close(self) -> None:
         self._conn.close()
 
+    def compact(self) -> None:
+        """Fold the write-ahead log into the database file and truncate it (a WAL checkpoint).
+        Safe at any time; readers keep a consistent view throughout."""
+        with self._lock:
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def journal_mode(self) -> str:
+        with self._lock:
+            (mode,) = self._conn.execute("PRAGMA journal_mode").fetchone()
+        return str(mode)
+
     @contextmanager
     def write(self, scope: Scope) -> Iterator[StreamWriter]:
         """One atomic write transaction on one scope's stream. Any exception rolls back."""

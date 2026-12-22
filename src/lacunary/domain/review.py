@@ -90,6 +90,12 @@ class Gap:
     blockers: tuple[str, ...]
     reopen: Reopen | None
     reason: str
+    urgency: str = "open"
+    """"reopened" when a prior answer was invalidated, "blocked" when no action can close it yet,
+    otherwise "open". Ranking still follows risk weight first."""
+    estimated_work: int | None = None
+    """Operations still needed: one delivery if units are missing, plus one assessment. None
+    while blocked, because the repair is outside Lacunary."""
 
 
 @dataclass(frozen=True, slots=True)

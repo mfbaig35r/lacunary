@@ -198,6 +198,8 @@ def _gap(state: ReviewState, question: Question) -> Gap:
         blockers=question.blockers,
         reopen=reopen,
         reason=_reason(state, question, operation, missing, reusable, reopen),
+        urgency="blocked" if question.blockers else "reopened" if reopen else "open",
+        estimated_work=None if question.blockers else (1 if missing else 0) + 1,
     )
 
 
