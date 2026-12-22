@@ -63,7 +63,11 @@ def run_mutation(name: str, edits: list[tuple[str, str, str]]) -> str | None:
             if text.count(old) != 1:
                 return f"no longer applies to {relative}; update this check"
             path.write_text(text.replace(old, new), encoding="utf-8")
-        env = {**os.environ, "PYTHONPATH": str(copy / "src")}
+        env = {
+            **os.environ,
+            "PYTHONPATH": str(copy / "src"),
+            "LACUNARY_HYPOTHESIS_PROFILE": "mutation",
+        }
         where = subprocess.run(
             [sys.executable, "-c", "import lacunary; print(lacunary.__file__)"],
             cwd=copy,

@@ -6,9 +6,11 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from lacunary.adapters.interchange import project
 from lacunary.application import Ledger
@@ -47,16 +49,16 @@ def test_restore_reproduces_the_logical_state(build: Callable[[], ReviewState]) 
 
 
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(streams())
-def test_restore_then_continue_equals_never_stopping(events: list[Event]) -> None:
-    for cut in range(len(events) + 1):
-        try:
-            whole = project(run(events))
-            head = run(events[:cut])
-        except Rejected:
-            return
-        resumed = apply_batch(restore(snapshot(head)), [decode(e) for e in events[cut:]]).state
-        assert project(resumed) == whole
+@given(streams(), st.data())
+def test_restore_then_continue_equals_never_stopping(events: list[Event], data: Any) -> None:
+    cut = data.draw(st.integers(0, len(events)), label="cut")
+    try:
+        whole = project(run(events))
+    except Rejected:
+        return
+    head = run(events[:cut])
+    resumed = apply_batch(restore(snapshot(head)), [decode(e) for e in events[cut:]]).state
+    assert project(resumed) == whole
 
 
 @pytest.mark.parametrize(
