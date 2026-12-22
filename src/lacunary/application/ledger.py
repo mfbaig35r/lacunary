@@ -139,6 +139,13 @@ class Ledger:
         self._states[scope] = applied.state
         return receipt
 
+    def secret(self, name: str) -> bytes:
+        return self._store.secret(name)
+
+    @property
+    def owner(self) -> str:
+        return self._store.owner
+
     def now(self) -> str:
         return self._clock().isoformat()
 

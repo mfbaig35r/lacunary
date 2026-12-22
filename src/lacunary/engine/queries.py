@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from lacunary.domain import (
     APPLICABILITY_BLOCKER,
     Applicability,
@@ -22,6 +24,7 @@ from lacunary.domain import (
     Status,
     Summary,
 )
+from lacunary.engine.ranking import Ranker
 from lacunary.engine.state import ReviewState
 
 
@@ -124,12 +127,16 @@ def status(state: ReviewState, question: Question) -> Status:
     return Status.UNTOUCHED
 
 
-def rank(state: ReviewState) -> Ranked:
+def rank(state: ReviewState, ranker: Ranker | None = None) -> Ranked:
     """Open questions in default order: descending risk weight, descending count of required
     units without full delivery, then gap ID in UTF-8 byte order. Blocked work is a separate,
-    equally ordered queue so it never drops out of view."""
+    equally ordered queue so it never drops out of view. With a ranker, each gap carries its
+    score and the order is by score, then gap ID."""
     gaps = [_gap(state, q) for key, q in state.questions.items() if key not in state.current]
     gaps.sort(key=lambda g: (-g.weight, -len(g.missing_units), g.id.encode()))
+    if ranker is not None:
+        gaps = [replace(g, score=ranker.score(g, state)) for g in gaps]
+        gaps.sort(key=lambda g: (-g.score.value if g.score else 0.0, g.id.encode()))
     return Ranked(
         actionable=tuple(g for g in gaps if g.status is not Status.BLOCKED),
         blocked=tuple(g for g in gaps if g.status is Status.BLOCKED),
@@ -201,6 +208,7 @@ def _gap(state: ReviewState, question: Question) -> Gap:
         blockers=question.blockers,
         reopen=reopen,
         reason=_reason(state, question, operation, missing, reusable, reopen),
+        category=question.category,
         urgency="blocked"
         if question.blockers
         else "conflict"

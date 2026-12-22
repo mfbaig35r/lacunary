@@ -72,6 +72,8 @@ class ReviewState:
     open_calls: dict[str, CallStarted] = field(default_factory=dict)
     degraded: dict[str, CaptureDegraded] = field(default_factory=dict)  # open, by event ID
     last_plan: PlanRecorded | None = None
+    restricted: bool = False
+    """True for a view computed over an authorized subset. Never persist or checkpoint one."""
 
     def copy(self) -> ReviewState:
         return ReviewState(
@@ -106,4 +108,5 @@ class ReviewState:
             open_calls=dict(self.open_calls),
             degraded=dict(self.degraded),
             last_plan=self.last_plan,
+            restricted=self.restricted,
         )

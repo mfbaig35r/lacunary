@@ -54,6 +54,7 @@ def build_report(
     gap_limit: int = 20,
     policy: Policy = DEFAULT_POLICY,
     generated_at: str | None = None,
+    as_of: int | None = None,
 ) -> dict[str, Any]:
     summary = summarize(state)
     ranked = rank(state)
@@ -97,6 +98,7 @@ def build_report(
         "snapshot": summary.snapshot,
         "seq": summary.seq,
         "method": METHOD,
+        "labels": _labels(state, stock, as_of),
         "basis": {
             "policy": policy.revision,
             "metrics": METRICS_REVISION,
@@ -198,6 +200,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             else "."
         ),
         "",
+        *([f"**View: {'; '.join(report['labels'])}.**", ""] if report["labels"] else []),
         *_inventory_line(report["inventory"]),
         "## Coverage",
         "",
@@ -290,6 +293,24 @@ def _inventory_line(inventory: dict[str, Any] | None) -> list[str]:
         f"{docs['excluded']} excluded); {missing} expected but missing.",
         "",
     ]
+
+
+def _labels(state: ReviewState, stock: Inventory | None, as_of: int | None) -> list[str]:
+    """What kind of view this is, stated before any number (MET-05)."""
+    labels = []
+    if as_of is not None:
+        labels.append(f"historical view as of sequence {as_of}")
+    if state.restricted:
+        labels.append("authorized subset: material outside this view is excluded")
+    if stock is not None and stock.completeness is not Completeness.COMPLETE:
+        labels.append(f"provisional: inventory enumeration is {stock.completeness}")
+    if state.degraded:
+        labels.append("provisional: capture is degraded")
+    if state.open_calls:
+        labels.append("provisional: controlled calls without outcome")
+    if state.conflicts:
+        labels.append("provisional: conflicting answers await adjudication")
+    return labels
 
 
 def _withheld(stock: Inventory | None) -> str | None:

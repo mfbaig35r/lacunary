@@ -337,6 +337,7 @@ def _decode_question(q: Mapping[str, Any]) -> Question:
         requires=tuple(q["requires"]),
         blocked_by=tuple(q["blocked_by"]),
         **{k: v for k, v in _weighted(q).items() if k in ("weight", "weight_basis")},
+        category=q.get("category"),
         applicability=Applicability(q.get("applicability", "applicable")),
         applicability_reason=q.get("applicability_reason"),
     )
@@ -388,6 +389,8 @@ def _encode_question(q: Question) -> dict[str, Any]:
     }
     if q.weight_basis is not None:
         row["weight_basis"] = q.weight_basis
+    if q.category is not None:
+        row["category"] = q.category
     if q.applicability is not Applicability.APPLICABLE:
         row["applicability"] = str(q.applicability)
     if q.applicability_reason is not None:

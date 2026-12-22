@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, ParamSpec, TypeVar
 
-from lacunary.application import Ledger
+from lacunary.application import Authorizer, Ledger, OwnerAuthorizer
 from lacunary.application.ledger import utc_now
 from lacunary.domain import (
     CallStatus,
@@ -63,15 +63,24 @@ def configure(
     on_health: Callable[[str, str], None] | None = None,
     ids: Callable[[str], str] | None = None,
     clock: Callable[[], datetime] = utc_now,
+    authorizer: Authorizer | None = None,
 ) -> Review:
-    """Open an independent review handle. Nothing is patched globally."""
+    """Open an independent review handle. Nothing is patched globally. Without an authorizer,
+    only the store's owner may act (deny by default)."""
     if not store.startswith(SQLITE):
         raise ValueError(
             f"unsupported store {store!r}. The local profile supports sqlite:///<path> "
             "(sqlite:///:memory: for tests); shared stores arrive with the service profile."
         )
     path = store[len(SQLITE) :] or ":memory:"
-    return Review(Ledger(SqliteStore(path), clock), Mode(mode), on_health, ids or _random_id)
+    ledger = Ledger(SqliteStore(path), clock)
+    return Review(
+        ledger,
+        Mode(mode),
+        on_health,
+        ids or _random_id,
+        authorizer or OwnerAuthorizer(ledger.owner),
+    )
 
 
 class Review:
@@ -81,8 +90,10 @@ class Review:
         mode: Mode,
         on_health: Callable[[str, str], None] | None,
         ids: Callable[[str], str],
+        authorizer: Authorizer | None = None,
     ) -> None:
         self.ledger = ledger
+        self.authorizer = authorizer or OwnerAuthorizer(ledger.owner)
         self.mode = mode
         self.ids = ids
         self._on_health = on_health
@@ -97,11 +108,25 @@ class Review:
         return self._health
 
     def session(
-        self, scope: Scope, actor: str, run_id: str | None = None, role: str = "agent"
+        self,
+        scope: Scope,
+        actor: str,
+        run_id: str | None = None,
+        role: str = "agent",
+        principal: str | None = None,
     ) -> SessionContext:
-        """A session pins the trusted actor and role; extracted model output never sets them."""
+        """A session pins the trusted actor, role and principal; extracted model output never
+        sets them. The principal is who the authorizer checks, by default the store's owner."""
         return SessionContext(
-            self, lambda: Session(self, scope, actor, run_id or self.ids("run"), role)
+            self,
+            lambda: Session(
+                self,
+                scope,
+                actor,
+                run_id or self.ids("run"),
+                role,
+                principal or self.ledger.owner,
+            ),
         )
 
     def current(self) -> Session | None:

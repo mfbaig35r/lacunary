@@ -1,7 +1,7 @@
 # 0018. Absence certificates, conflicts and the impact bound
 
 - Status: Provisional, awaiting owner review
-- Effective: 0.0.1 (this change)
+- Effective: 0.0.1 (691596c)
 - Requirements: EVD-03, EVD-04, DEP-03, OBS-04, ARC-03, INV-05, DB-02
 
 ## Decision

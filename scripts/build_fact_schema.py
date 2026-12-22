@@ -68,6 +68,7 @@ DEFS = {
         {
             "weight": WEIGHT,
             "weight_basis": TEXT,
+            "category": TEXT,
             "applicability": {"enum": ["applicable", "inapplicable", "unknown"]},
             "applicability_reason": TEXT,
         },

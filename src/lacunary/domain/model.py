@@ -151,6 +151,8 @@ class Question:
     blocked_by: tuple[str, ...]
     weight: int = 1
     weight_basis: str | None = None
+    category: str | None = None
+    """A host grouping for filters and reports, such as "change of control"."""
     applicability: Applicability = Applicability.APPLICABLE
     applicability_reason: str | None = None
 

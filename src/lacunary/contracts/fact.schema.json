@@ -1037,6 +1037,9 @@
         "weight_basis": {
           "$ref": "#/$defs/text"
         },
+        "category": {
+          "$ref": "#/$defs/text"
+        },
         "applicability": {
           "enum": [
             "applicable",

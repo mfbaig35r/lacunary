@@ -78,6 +78,18 @@ class Reopen:
 
 
 @dataclass(frozen=True, slots=True)
+class Score:
+    """A recommendation score, kept apart from the raw risk weight (GAP-05). Every contribution
+    is shown, with the ranker's version, the scale and how ties are broken."""
+
+    value: float
+    contributions: dict[str, float]
+    ranker: str
+    scale: str
+    tie_break: str
+
+
+@dataclass(frozen=True, slots=True)
 class Gap:
     id: str
     snapshot: str
@@ -99,6 +111,34 @@ class Gap:
     estimated_work: int | None = None
     """Operations still needed: one delivery if units are missing, plus one assessment. None
     while blocked, because the repair is outside Lacunary."""
+    category: str | None = None
+    score: Score | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GapQuery:
+    """Filters for a page of gaps (GAP-04). Empty fields do not filter."""
+
+    categories: tuple[str, ...] = ()
+    subjects: tuple[str, ...] = ()
+    objectives: tuple[str, ...] = ()
+    statuses: tuple[str, ...] = ()
+    min_weight: int = 0
+    actor: str | None = None
+    """Gaps whose last answer came from this actor (reopened or contested work)."""
+    reopened_since: int = 0
+    """Only gaps reopened at or after this position."""
+
+
+@dataclass(frozen=True, slots=True)
+class RunView:
+    """Run-only coverage (MET-05): questions this run answered against the declared scope, with
+    answers inherited from other runs shown separately."""
+
+    run_id: str
+    completed: Coverage
+    completed_questions: tuple[str, ...]
+    inherited: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

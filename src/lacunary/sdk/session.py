@@ -5,10 +5,20 @@ Decorators and direct calls build facts with the same methods, so both emit iden
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
-from lacunary.application import Receipt, build_report, render_markdown
+from lacunary.application import (
+    DEFAULT_PAGE,
+    Action,
+    Forbidden,
+    Page,
+    Receipt,
+    build_report,
+    page_gaps,
+    render_markdown,
+)
 from lacunary.domain import (
     UNBOUND,
     Absence,
@@ -26,6 +36,7 @@ from lacunary.domain import (
     ErrorCode,
     Explanation,
     Fact,
+    GapQuery,
     Manifest,
     ManifestDelta,
     ManifestPublished,
@@ -36,17 +47,22 @@ from lacunary.domain import (
     Ranked,
     Rejected,
     RetrievalRecorded,
+    RunView,
     Scope,
     SelectionRecorded,
     Span,
     Summary,
 )
+from lacunary.domain.codec import canonical
 from lacunary.engine import (
+    Ranker,
     ReviewState,
     explain,
     latest_delivery,
     next_action,
     rank,
+    restrict,
+    run_view,
     summarize,
 )
 from lacunary.sdk.planning import ManualLoop
@@ -61,17 +77,26 @@ PRODUCER = "lacunary.sdk"
 
 class Session:
     def __init__(
-        self, review: Review, scope: Scope, actor: str, run_id: str, role: str = "agent"
+        self,
+        review: Review,
+        scope: Scope,
+        actor: str,
+        run_id: str,
+        role: str = "agent",
+        principal: str | None = None,
     ) -> None:
         self._review = review
         self.scope = scope
         self.actor = actor
         self.run_id = run_id
         self.role = role
+        self.principal = principal or review.ledger.owner
+        self._authorize(Action.READ)
         self.snapshot = review.ledger.state(scope).snapshot
 
     def publish(self, manifest: Manifest, snapshot: str) -> Receipt:
         """Activate a new snapshot. The session advances to it explicitly; nothing else does."""
+        self._authorize(Action.ADMINISTER)
         fact = ManifestPublished(
             event_id=self._id("event"), scope=self.scope, snapshot=snapshot, manifest=manifest
         )
@@ -81,6 +106,7 @@ class Session:
 
     def record(self, *facts: Fact) -> Receipt:
         """Commit facts as one atomic command."""
+        self._authorize(Action.RECORD)
         receipt = self._review.ledger.submit(
             self.scope,
             self._id("command"),
@@ -110,6 +136,7 @@ class Session:
     def revise(self, delta: ManifestDelta, snapshot: str) -> Receipt:
         """Activate a new snapshot as changes to the current one; unchanged members are not
         restated."""
+        self._authorize(Action.ADMINISTER)
         assert self.snapshot is not None, "revise needs an active snapshot; publish first"
         fact = ManifestRevised(
             event_id=self._id("event"),
@@ -124,6 +151,7 @@ class Session:
 
     def adjudicate(self, question: str, chosen: str, rationale: str) -> Receipt:
         """Resolve competing answers by choosing one, with the reviewer's rationale."""
+        self._authorize(Action.ADMINISTER)
         return self.record(self.adjudication(question, chosen, rationale))
 
     def record_selection(
@@ -364,14 +392,42 @@ class Session:
             proof=proof,
         )
 
-    def coverage(self) -> Summary:
-        return summarize(self._state())
+    def coverage(self, as_of: int | None = None) -> Summary:
+        return summarize(self._state(as_of))
 
     def gaps(self, limit: int = 20) -> Ranked:
         ranked = rank(self._state())
         return Ranked(actionable=ranked.actionable[:limit], blocked=ranked.blocked)
 
+    def gap_page(
+        self,
+        query: GapQuery | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE,
+        ranker: Ranker | None = None,
+    ) -> Page:
+        """A filtered page of gaps. Pass `next_cursor` back for the following page; a cursor from
+        another query, view, policy, snapshot or position is refused."""
+        ledger = self._review.ledger
+        hidden = self._hidden()
+        view = hashlib.sha256(canonical([self.principal, sorted(hidden)])).hexdigest()[:16]
+        return page_gaps(
+            self._state(),
+            query or GapQuery(),
+            view=view,
+            policy=ledger.policy.revision,
+            secret=ledger.secret("cursor"),
+            cursor=cursor,
+            limit=limit,
+            ranker=ranker,
+        )
+
+    def run_coverage(self) -> RunView:
+        """What this run answered, apart from answers inherited from earlier runs (MET-05)."""
+        return run_view(self._state(), self.run_id)
+
     def next_action(self) -> NextAction:
+        self._authorize(Action.ISSUE_WORK)
         return next_action(self._state())
 
     def explain(self, question: str) -> Explanation:
@@ -380,22 +436,33 @@ class Session:
     def history(self, question: str) -> tuple[AssessmentRecord, ...]:
         return explain(self._state(), question).history
 
-    def report(self) -> dict[str, Any]:
+    def report(self, as_of: int | None = None) -> dict[str, Any]:
         ledger = self._review.ledger
         report = build_report(
-            self._state(),
+            self._state(as_of),
             ledger.verify(self.scope),
             policy=ledger.policy,
             generated_at=ledger.now(),
+            as_of=as_of,
         )
         report["versions"] = versions()
         return report
 
-    def report_markdown(self) -> str:
-        return render_markdown(self.report())
+    def report_markdown(self, as_of: int | None = None) -> str:
+        return render_markdown(self.report(as_of))
 
-    def _state(self) -> ReviewState:
-        return self._review.ledger.state(self.scope)
+    def _state(self, as_of: int | None = None) -> ReviewState:
+        """The ledger's state as this principal may see it, now or as of a position. Permissions
+        are checked again on every read."""
+        self._authorize(Action.READ)
+        return restrict(self._review.ledger.state(self.scope, as_of=as_of), self._hidden())
+
+    def _hidden(self) -> frozenset[str]:
+        return self._review.authorizer.hidden_documents(self.principal, self.scope)
+
+    def _authorize(self, action: Action) -> None:
+        if not self._review.authorizer.allows(self.principal, action, self.scope):
+            raise Forbidden(self.principal, action, self.scope)
 
     def _bound(self) -> str:
         return self.snapshot or UNBOUND

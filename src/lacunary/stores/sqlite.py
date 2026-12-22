@@ -201,6 +201,20 @@ class SqliteStore:
             raise OwnerMismatch(f"this store belongs to {row[0]}, not {owner}")
         return str(row[0])
 
+    def secret(self, name: str) -> bytes:
+        """A per-store random secret, created on first use, for signing cursors and tokens."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM store_meta WHERE key = ?", (f"secret:{name}",)
+            ).fetchone()
+            if row is None:
+                value = os.urandom(32).hex()
+                self._conn.execute(
+                    "INSERT INTO store_meta (key, value) VALUES (?, ?)", (f"secret:{name}", value)
+                )
+                return bytes.fromhex(value)
+        return bytes.fromhex(row[0])
+
     def save_checkpoint(self, scope: Scope, checkpoint: Checkpoint, at: str) -> None:
         with self._lock:
             self._conn.execute(
