@@ -1,7 +1,7 @@
 # 0015. Engine policy, checkpoints and local store ownership
 
 - Status: Accepted
-- Effective: 0.0.1 (this change)
+- Effective: 0.0.1 (923a5af)
 - Requirements: RUS-01, ARC-02, MET-03, SEC-01, DB-01
 
 ## Decision

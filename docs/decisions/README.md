@@ -19,3 +19,4 @@ Outcomes that change architecture, data handling, scoring or cost (DECIS-01). Pr
 | [0013. Three ways an answer reopens, each with a reason path](0013-dependency-invalidation.md) | Provisional, awaiting owner review |
 | [0014. Degradation markers in observe mode; identity only from the session](0014-capture-markers-and-trusted-context.md) | Provisional, awaiting owner review |
 | [0015. Engine policy, checkpoints and local store ownership](0015-policy-checkpoints-and-ownership.md) | Accepted |
+| [0016. The fact/1 contract ships with the package; validation is optional](0016-fact-contract.md) | Accepted |

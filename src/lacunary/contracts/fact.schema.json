@@ -1,0 +1,939 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lacunary.dev/contracts/fact/1",
+  "title": "Lacunary fact, version 1",
+  "description": "One committed fact as the ledger stores and exports it. Text, prompts and model output never appear: only references, offsets, digests and reason codes.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "event_type": {
+          "const": "manifest.published"
+        },
+        "payload": {
+          "$ref": "#/$defs/manifest"
+        }
+      },
+      "required": [
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "event_type": {
+          "const": "retrieval.recorded"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "maxItems": 100000,
+              "uniqueItems": true
+            },
+            "spans": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/span"
+              },
+              "maxItems": 100000
+            }
+          },
+          "required": [
+            "refs"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "event_type": {
+          "const": "selection.recorded"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "maxItems": 100000,
+              "uniqueItems": true
+            },
+            "spans": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/span"
+              },
+              "maxItems": 100000
+            },
+            "stage": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "refs"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "event_type": {
+          "const": "delivery.recorded"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "boundary": {
+              "$ref": "#/$defs/text"
+            },
+            "ack": {
+              "const": true
+            },
+            "full": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "maxItems": 100000,
+              "uniqueItems": true
+            },
+            "partial": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "maxItems": 100000,
+              "uniqueItems": true
+            },
+            "spans": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/span"
+              },
+              "maxItems": 100000
+            }
+          },
+          "required": [
+            "boundary",
+            "ack",
+            "full",
+            "partial"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "event_type": {
+          "const": "assessment.recorded"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "assessment_id": {
+              "$ref": "#/$defs/id"
+            },
+            "question": {
+              "$ref": "#/$defs/id"
+            },
+            "disposition": {
+              "const": "present"
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "unit": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "delivery": {
+                    "$ref": "#/$defs/id"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "delivery"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 100000,
+              "minItems": 1
+            },
+            "upstream": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "maxItems": 100000,
+              "uniqueItems": true
+            },
+            "actor": {
+              "$ref": "#/$defs/text"
+            },
+            "role": {
+              "$ref": "#/$defs/text"
+            },
+            "evidence_policy": {
+              "$ref": "#/$defs/text"
+            },
+            "conclusion": {
+              "$ref": "#/$defs/text"
+            },
+            "adverse": {
+              "type": "boolean"
+            },
+            "model": {
+              "$ref": "#/$defs/text"
+            },
+            "prompt": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "assessment_id",
+            "question",
+            "disposition",
+            "evidence"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "event_type": {
+          "const": "call.started"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "call_id": {
+              "$ref": "#/$defs/id"
+            },
+            "operation": {
+              "$ref": "#/$defs/id"
+            },
+            "target": {
+              "$ref": "#/$defs/text"
+            },
+            "parent": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "attempt": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "parameters": {
+              "$ref": "#/$defs/text"
+            },
+            "model": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "call_id",
+            "operation",
+            "target"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "event_type": {
+          "const": "call.ended"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "call_id": {
+              "$ref": "#/$defs/id"
+            },
+            "status": {
+              "enum": [
+                "ok",
+                "error",
+                "cancelled",
+                "unknown"
+              ]
+            },
+            "error_class": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/text"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "returned": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "call_id",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "event_type": {
+          "const": "capture.degraded"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/text"
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              },
+              "maxItems": 100000
+            }
+          },
+          "required": [
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "event_type": {
+          "const": "capture.reconciled"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "degraded": {
+              "$ref": "#/$defs/id"
+            },
+            "outcome": {
+              "enum": [
+                "recovered",
+                "lost"
+              ]
+            },
+            "proof": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "degraded",
+            "outcome",
+            "proof"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "scope",
+        "seq",
+        "snapshot",
+        "event_id",
+        "event_type",
+        "payload"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "snapshot": {
+      "type": "string",
+      "pattern": "^(:unbound|[A-Za-z0-9_-]{1,128})$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "weight": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "tenant": {
+          "$ref": "#/$defs/id"
+        },
+        "matter": {
+          "$ref": "#/$defs/id"
+        },
+        "collection": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "tenant",
+        "matter",
+        "collection"
+      ],
+      "additionalProperties": false
+    },
+    "span": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "$ref": "#/$defs/id"
+        },
+        "rev": {
+          "$ref": "#/$defs/id"
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "document",
+        "rev",
+        "start",
+        "end"
+      ],
+      "additionalProperties": false
+    },
+    "document": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "rev": {
+          "$ref": "#/$defs/id"
+        },
+        "state": {
+          "enum": [
+            "parsed",
+            "partial",
+            "unparsed"
+          ]
+        },
+        "unmapped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "maxItems": 100000
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "text_rev": {
+          "$ref": "#/$defs/id"
+        },
+        "segmentation_rev": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "id",
+        "rev",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "unit": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/id"
+        },
+        "doc": {
+          "$ref": "#/$defs/id"
+        },
+        "rev": {
+          "$ref": "#/$defs/id"
+        },
+        "weight": {
+          "$ref": "#/$defs/weight"
+        },
+        "weight_basis": {
+          "$ref": "#/$defs/text"
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "locator": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "required": [
+        "ref",
+        "doc",
+        "rev"
+      ],
+      "additionalProperties": false
+    },
+    "question": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "subject": {
+          "$ref": "#/$defs/id"
+        },
+        "objective": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "maxItems": 100000,
+          "uniqueItems": true
+        },
+        "blocked_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "maxItems": 100000,
+          "uniqueItems": true
+        },
+        "weight": {
+          "$ref": "#/$defs/weight"
+        },
+        "weight_basis": {
+          "$ref": "#/$defs/text"
+        },
+        "applicability": {
+          "enum": [
+            "applicable",
+            "inapplicable",
+            "unknown"
+          ]
+        },
+        "applicability_reason": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "required": [
+        "id",
+        "subject",
+        "objective",
+        "requires",
+        "blocked_by"
+      ],
+      "additionalProperties": false
+    },
+    "manifest": {
+      "type": "object",
+      "properties": {
+        "documents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/document"
+          },
+          "maxItems": 100000
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unit"
+          },
+          "maxItems": 100000
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/question"
+          },
+          "maxItems": 100000
+        },
+        "completeness": {
+          "enum": [
+            "unknown",
+            "partial",
+            "complete"
+          ]
+        },
+        "watermark": {
+          "$ref": "#/$defs/text"
+        },
+        "exclusions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "document": {
+                "$ref": "#/$defs/id"
+              },
+              "reason": {
+                "$ref": "#/$defs/text"
+              },
+              "actor": {
+                "$ref": "#/$defs/text"
+              },
+              "decided_at": {
+                "$ref": "#/$defs/text"
+              },
+              "expires": {
+                "$ref": "#/$defs/text"
+              },
+              "weight": {
+                "$ref": "#/$defs/weight"
+              }
+            },
+            "required": [
+              "document",
+              "reason",
+              "actor",
+              "decided_at"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 100000
+        },
+        "expected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "description": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "required": [
+              "id",
+              "description"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 100000
+        },
+        "unenumerated": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "maxItems": 100000
+        },
+        "families": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/id"
+                },
+                "maxItems": 100000,
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "id",
+              "members"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 100000
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "document": {
+                "$ref": "#/$defs/id"
+              },
+              "affects": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/id"
+                },
+                "maxItems": 100000,
+                "uniqueItems": true
+              },
+              "reviewed_by": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "required": [
+              "document",
+              "affects",
+              "reviewed_by"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 100000
+        }
+      },
+      "required": [
+        "documents",
+        "units",
+        "questions"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

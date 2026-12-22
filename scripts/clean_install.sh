@@ -19,6 +19,8 @@ cd "$work"
 "${offline[@]}" "$work/venv/bin/python" - <<'PY'
 import lacunary
 assert "site-packages" in lacunary.__file__, lacunary.__file__
+from lacunary.adapters.contract import schema
+assert schema()["$id"].endswith("/fact/1")  # package data shipped; jsonschema not required
 print(f"installed lacunary {lacunary.__version__} from {lacunary.__file__}")
 PY
 "${offline[@]}" "$work/venv/bin/python" "$root/examples/amendment_review.py" "$work/review.db" >/dev/null

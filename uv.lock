@@ -344,6 +344,11 @@ name = "lacunary"
 version = "0.0.1"
 source = { editable = "." }
 
+[package.optional-dependencies]
+contracts = [
+    { name = "jsonschema" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "hypothesis" },
@@ -355,6 +360,8 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "jsonschema", marker = "extra == 'contracts'", specifier = ">=4.18,<5" }]
+provides-extras = ["contracts"]
 
 [package.metadata.requires-dev]
 dev = [
