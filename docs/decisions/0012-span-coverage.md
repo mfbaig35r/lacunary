@@ -1,7 +1,7 @@
 # 0012. Full delivery from byte spans, merged within one request
 
 - Status: Accepted
-- Effective: 0.0.1 (this change)
+- Effective: 0.0.1 (6c42707)
 - Requirements: MOD-02, OBS-01, OBS-02, EXT-01
 
 ## Decision

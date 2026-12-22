@@ -13,6 +13,7 @@ from lacunary.domain import (
     Question,
     Reopen,
     Scope,
+    Transition,
     Unit,
 )
 
@@ -50,6 +51,8 @@ class ReviewState:
     assessments: dict[str, AssessmentRecord] = field(default_factory=dict)
     current: dict[str, str] = field(default_factory=dict)
     reopened: dict[str, Reopen] = field(default_factory=dict)
+    downstream: dict[str, frozenset[str]] = field(default_factory=dict)  # reverse upstream index
+    transition: Transition | None = None
 
     # Accepted facts by kind, and refs observed before any snapshot bound them. Never coverage.
     activity: dict[str, int] = field(default_factory=dict)
@@ -79,6 +82,8 @@ class ReviewState:
             assessments=dict(self.assessments),
             current=dict(self.current),
             reopened=dict(self.reopened),
+            downstream=dict(self.downstream),
+            transition=self.transition,
             activity=dict(self.activity),
             unbound_refs=set(self.unbound_refs),
             unmapped_spans=self.unmapped_spans,

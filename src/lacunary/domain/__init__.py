@@ -21,9 +21,11 @@ from lacunary.domain.model import (
     Applicability,
     ChunkMapping,
     Completeness,
+    DependencyRule,
     Document,
     Exclusion,
     Expected,
+    Family,
     Manifest,
     ParseState,
     Question,
@@ -33,6 +35,8 @@ from lacunary.domain.model import (
 )
 from lacunary.domain.review import (
     AssessmentRecord,
+    Dependency,
+    DependencyKind,
     Explanation,
     Gap,
     Inventory,
@@ -43,6 +47,7 @@ from lacunary.domain.review import (
     ReopenCode,
     Status,
     Summary,
+    Transition,
 )
 
 __all__ = [
@@ -59,6 +64,9 @@ __all__ = [
     "Completeness",
     "Coverage",
     "DeliveryRecorded",
+    "Dependency",
+    "DependencyKind",
+    "DependencyRule",
     "Disposition",
     "Document",
     "ErrorCode",
@@ -66,6 +74,7 @@ __all__ = [
     "Expected",
     "Explanation",
     "Fact",
+    "Family",
     "Gap",
     "Inventory",
     "Manifest",
@@ -85,5 +94,6 @@ __all__ = [
     "Span",
     "Status",
     "Summary",
+    "Transition",
     "Unit",
 ]

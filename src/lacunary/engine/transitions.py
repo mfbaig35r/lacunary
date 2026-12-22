@@ -22,10 +22,12 @@ from lacunary.domain import (
     Reopen,
     ReopenCode,
     RetrievalRecorded,
+    Transition,
 )
 from lacunary.domain.model import (
     UNBOUND,
     Applicability,
+    DependencyRule,
     Document,
     Exclusion,
     Expected,
@@ -33,6 +35,7 @@ from lacunary.domain.model import (
     Span,
     Unit,
 )
+from lacunary.engine.dependencies import direct_reasons, edges, family_changes, propagate
 from lacunary.engine.state import ReviewState
 
 MODEL_BOUNDARY = "model"
@@ -112,7 +115,7 @@ def _apply(state: ReviewState, fact: Fact) -> list[Reopen]:
         case DeliveryRecorded():
             _deliver(state, fact)
         case AssessmentRecorded():
-            _assess(state, fact)
+            return _assess(state, fact)
         case CallStarted():
             _require(
                 fact.call_id not in state.started_calls,
@@ -161,19 +164,29 @@ def _publish(state: ReviewState, fact: ManifestPublished) -> list[Reopen]:
         )
     _check_accounting(manifest, documents, expected, excluded, fact)
     _check_offsets(manifest, documents, fact)
+    rules = _check_dependencies(manifest, documents, expected, questions, fact)
     questions = {key: q for key, q in questions.items() if q.eligible}
 
+    changes = family_changes(state.manifest, manifest)
     reopened: list[Reopen] = []
+    invalidated: list[tuple[str, tuple[str, ...]]] = []
     for key, assessment_id in list(state.current.items()):
         old, new = state.questions[key], questions.get(key)
-        if new is not None and new.same_definition(old):
+        if new is None:
+            del state.current[key]
+            invalidated.append((assessment_id, (f"{key} left the review scope",)))
+            continue
+        codes, path = direct_reasons(old, new, changes, rules)
+        if not codes:
             continue
         del state.current[key]
-        if new is not None:
-            reopen = _reopen(old, new, assessment_id, fact, state.snapshot)
-            state.reopened[key] = reopen
-            reopened.append(reopen)
+        reopen = _reopen(old, new, assessment_id, fact, state.snapshot, codes, path)
+        state.reopened[key] = reopen
+        reopened.append(reopen)
+        invalidated.append((assessment_id, (*path, f"{key} reopened")))
+    reopened += propagate(state, invalidated, fact, state.snapshot)
     state.reopened = {k: r for k, r in state.reopened.items() if k in questions}
+    state.transition = _transition(state, fact, manifest, units, questions, reopened)
 
     state.snapshot = fact.snapshot
     state.manifest = manifest
@@ -249,25 +262,79 @@ def _check_accounting(
 
 
 def _reopen(
-    old: Question, new: Question, assessment_id: str, fact: Fact, prior_snapshot: str | None
+    old: Question,
+    new: Question,
+    assessment_id: str,
+    fact: Fact,
+    prior_snapshot: str | None,
+    codes: tuple[ReopenCode, ...],
+    path: tuple[str, ...],
 ) -> Reopen:
-    codes: list[ReopenCode] = []
-    if set(old.requires) != set(new.requires):
-        codes.append(ReopenCode.DEPENDENCY_CHANGED)
-    if (old.subject, old.objective) != (new.subject, new.objective):
-        codes.append(ReopenCode.DEFINITION_CHANGED)
-    if set(old.blockers) != set(new.blockers):
-        codes.append(ReopenCode.NEWLY_BLOCKED)
     return Reopen(
         question=new.key,
         prior_assessment=assessment_id,
-        codes=tuple(codes),
+        codes=codes,
         seq=fact.seq,
         from_snapshot=prior_snapshot,
         to_snapshot=fact.snapshot,
         removed_units=tuple(r for r in old.requires if r not in new.requires),
         added_units=tuple(r for r in new.requires if r not in old.requires),
+        path=path,
     )
+
+
+def _transition(
+    state: ReviewState,
+    fact: Fact,
+    manifest: Manifest,
+    units: dict[str, Unit],
+    questions: dict[str, Question],
+    reopened: list[Reopen],
+) -> Transition:
+    before = {d.id: d.rev for d in state.manifest.documents} if state.manifest else {}
+    after = {d.id: d.rev for d in manifest.documents}
+    return Transition(
+        from_snapshot=state.snapshot,
+        to_snapshot=fact.snapshot,
+        seq=fact.seq,
+        documents_revised=tuple(d for d in after if d in before and before[d] != after[d]),
+        documents_added=tuple(d for d in after if d not in before),
+        documents_removed=tuple(d for d in before if d not in after),
+        units_before=len(state.units),
+        units_after=len(units),
+        questions_before=len(state.questions),
+        questions_after=len(questions),
+        reopened=tuple(r.question for r in reopened),
+    )
+
+
+def _check_dependencies(
+    manifest: Manifest,
+    documents: dict[str, Document],
+    expected: dict[str, Expected],
+    questions: dict[str, Question],
+    fact: Fact,
+) -> dict[str, DependencyRule]:
+    """Families name supplied or expected documents; rules name a supplied document and real
+    questions. Returns the rules by document."""
+    _index(manifest.families, lambda f: f.id, ErrorCode.INVALID_MANIFEST, fact)
+    for family in manifest.families:
+        _require(
+            set(family.members) <= documents.keys() | expected.keys(),
+            ErrorCode.UNKNOWN_DOCUMENT,
+            fact,
+            f"family {family.id} names an unknown member",
+        )
+    rules = _index(manifest.rules, lambda r: r.document, ErrorCode.INVALID_MANIFEST, fact)
+    for rule in manifest.rules:
+        _require(rule.document in documents, ErrorCode.UNKNOWN_DOCUMENT, fact, rule.document)
+        _require(
+            set(rule.affects) <= questions.keys(),
+            ErrorCode.INVALID_MANIFEST,
+            fact,
+            f"the rule for {rule.document} names an unknown question",
+        )
+    return rules
 
 
 def _retrieve(state: ReviewState, fact: RetrievalRecorded) -> None:
@@ -303,7 +370,7 @@ def _deliver(state: ReviewState, fact: DeliveryRecorded) -> None:
     state.deliveries[fact.event_id] = frozenset(full)
 
 
-def _assess(state: ReviewState, fact: AssessmentRecorded) -> None:
+def _assess(state: ReviewState, fact: AssessmentRecorded) -> list[Reopen]:
     question = state.questions.get(fact.question)
     if question is None:
         raise Rejected(ErrorCode.UNKNOWN_QUESTION, fact.event_id, fact.question)
@@ -323,15 +390,33 @@ def _assess(state: ReviewState, fact: AssessmentRecorded) -> None:
             fact,
             f"{citation.unit} was not fully delivered by {citation.delivery}",
         )
+    current = set(state.current.values())
+    for upstream in fact.upstream:
+        _require(
+            upstream in current and state.assessments[upstream].question != question.key,
+            ErrorCode.STALE_UPSTREAM,
+            fact,
+            f"{upstream} is not a current answer to another question",
+        )
     state.assessments[fact.assessment_id] = AssessmentRecord(
         assessment_id=fact.assessment_id,
         question=question.key,
         seq=fact.seq,
         snapshot=fact.snapshot,
         evidence=fact.evidence,
+        dependencies=edges(state, question, (c.delivery for c in fact.evidence), fact.upstream),
     )
+    for upstream in fact.upstream:
+        state.downstream[upstream] = state.downstream.get(upstream, frozenset()) | {
+            fact.assessment_id
+        }
+    superseded = state.current.get(question.key)
     state.current[question.key] = fact.assessment_id
     state.reopened.pop(question.key, None)
+    if superseded is None:
+        return []
+    step = f"{question.key} re-answered: {superseded} superseded by {fact.assessment_id}"
+    return propagate(state, [(superseded, (step,))], fact, state.snapshot)
 
 
 def _cover(

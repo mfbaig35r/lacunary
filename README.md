@@ -15,7 +15,7 @@ Gate A (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
 - [x] 05 Amendment case and baseline evaluation from a clean wheel, offline
 - [x] Document accounting: inventory completeness, partial parses, exclusions, expected-but-missing documents, applicability
 - [x] Spans and versions: byte offsets, per-request span coverage, local export provider with chunk mapping
-- [ ] Dependencies: typed evidence edges, reverse indexes, conservative family invalidation
+- [x] Dependencies: typed evidence edges, reverse indexes, conservative family invalidation
 - [ ] Remaining fact catalog, production event schema, engine policy input and checkpoints
 
 ## Use

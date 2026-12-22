@@ -24,9 +24,30 @@ class Status(StrEnum):
 
 
 class ReopenCode(StrEnum):
-    DEPENDENCY_CHANGED = "DEPENDENCY_CHANGED"
+    DEPENDENCY_CHANGED = "DEPENDENCY_CHANGED"  # required unit versions changed
     DEFINITION_CHANGED = "DEFINITION_CHANGED"
     NEWLY_BLOCKED = "NEWLY_BLOCKED"
+    FAMILY_CHANGED = "FAMILY_CHANGED"  # a family member changed and its reach is unknown
+    RULE_AFFECTED = "RULE_AFFECTED"  # a reviewed dependency rule names this question
+    UPSTREAM_CHANGED = "UPSTREAM_CHANGED"  # an answer this one relied on reopened or changed
+
+
+class DependencyKind(StrEnum):
+    UNIT = "unit"
+    DELIVERY = "delivery"
+    OBJECTIVE = "objective"
+    SUBJECT = "subject"
+    DOCUMENT = "document"  # a family member, as document@revision
+    EXPECTED = "expected"  # a family member that is expected but missing
+    ASSESSMENT = "assessment"
+
+
+@dataclass(frozen=True, slots=True)
+class Dependency:
+    """One typed edge from an assessment to something it relies on (DEP-01)."""
+
+    kind: DependencyKind
+    target: str
 
 
 class Operation(StrEnum):
@@ -49,6 +70,8 @@ class Reopen:
     to_snapshot: str
     removed_units: tuple[str, ...]
     added_units: tuple[str, ...]
+    path: tuple[str, ...] = ()
+    """The chain from the original change to this question, one step per entry."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +141,7 @@ class Summary:
     open_calls: tuple[str, ...]
     inventory: Inventory | None
     unmapped_spans: int
+    transition: Transition | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +153,24 @@ class AssessmentRecord:
     seq: int
     snapshot: str
     evidence: tuple[Citation, ...]
+    dependencies: tuple[Dependency, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Transition:
+    """What the last snapshot change did, against the snapshot before it (DEP-01 step 4)."""
+
+    from_snapshot: str | None
+    to_snapshot: str
+    seq: int
+    documents_revised: tuple[str, ...]
+    documents_added: tuple[str, ...]
+    documents_removed: tuple[str, ...]
+    units_before: int
+    units_after: int
+    questions_before: int
+    questions_after: int
+    reopened: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

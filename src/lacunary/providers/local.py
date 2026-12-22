@@ -140,7 +140,7 @@ class LocalExport:
             "completeness": data.get("completeness", "unknown"),
             "watermark": data.get("watermark") or self.digest,
         }
-        for key in ("exclusions", "expected", "unenumerated"):
+        for key in ("exclusions", "expected", "unenumerated", "families", "rules"):
             if key in data:
                 manifest[key] = data[key]
         return decode_manifest(manifest)

@@ -33,7 +33,11 @@ MUTATIONS: dict[str, list[tuple[str, str, str]]] = {
         ),
     ],
     "a stale result stays current": [
-        (f"{ENGINE}/transitions.py", "        del state.current[key]\n", "        continue\n"),
+        (
+            f"{ENGINE}/transitions.py",
+            "        if not codes:\n            continue\n        del state.current[key]\n",
+            "        if not codes:\n            continue\n        continue\n",
+        ),
     ],
     "an unreadable document disappears from scope": [
         (

@@ -9,7 +9,16 @@ from __future__ import annotations
 from typing import Any
 
 from lacunary.application.ledger import Verification
-from lacunary.domain import Completeness, Coverage, Gap, Inventory, ParseState, Ratio, Status
+from lacunary.domain import (
+    Completeness,
+    Coverage,
+    Gap,
+    Inventory,
+    ParseState,
+    Ratio,
+    Status,
+    Transition,
+)
 from lacunary.domain.codec import encode_scope
 from lacunary.engine import ReviewState, explain, next_action, rank, summarize
 
@@ -85,6 +94,7 @@ def build_report(
         "activity": summary.activity,
         "unbound_refs": summary.unbound_refs,
         "inventory": None if stock is None else _inventory(stock),
+        "last_change": _transition(summary.transition),
         "unresolved_calls": [
             {
                 "call_id": c.call_id,
@@ -129,6 +139,18 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append(f"**{report['next_action']['question']}**: {report['next_action']['reason']}")
     else:
         lines.append(f"No actionable work ({report['stop_reason']}).")
+    change = report["last_change"]
+    if change and change["from_snapshot"]:
+        lines += ["", f"## Changes from {change['from_snapshot']} to {change['to_snapshot']}", ""]
+        for label in ("revised", "added", "removed"):
+            if change[f"documents_{label}"]:
+                lines.append(f"- Documents {label}: {', '.join(change[f'documents_{label}'])}")
+        lines.append(
+            f"- Units {change['units_before']} to {change['units_after']}, questions "
+            f"{change['questions_before']} to {change['questions_after']}"
+        )
+        reopened = ", ".join(change["reopened"]) or "none"
+        lines.append(f"- Answers reopened: {reopened}")
     if report["stale"]:
         lines += ["", "## Reopened", ""]
         lines += [f"- **{g['question']}**: {g['reason']}" for g in report["stale"]]
@@ -216,6 +238,24 @@ def _inventory_limitations(stock: Inventory) -> list[str]:
             f"Ruled inapplicable and outside the denominator: {', '.join(stock.inapplicable)}."
         )
     return notes
+
+
+def _transition(change: Transition | None) -> dict[str, Any] | None:
+    if change is None:
+        return None
+    return {
+        "from_snapshot": change.from_snapshot,
+        "to_snapshot": change.to_snapshot,
+        "seq": change.seq,
+        "documents_revised": list(change.documents_revised),
+        "documents_added": list(change.documents_added),
+        "documents_removed": list(change.documents_removed),
+        "units_before": change.units_before,
+        "units_after": change.units_after,
+        "questions_before": change.questions_before,
+        "questions_after": change.questions_after,
+        "reopened": list(change.reopened),
+    }
 
 
 def _plural(n: int, one: str, many: str) -> str:

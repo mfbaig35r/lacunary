@@ -43,6 +43,7 @@ def summarize(state: ReviewState) -> Summary:
         open_calls=tuple(state.open_calls),
         inventory=inventory(state),
         unmapped_spans=state.unmapped_spans,
+        transition=state.transition,
     )
 
 
@@ -225,10 +226,12 @@ def _reason(
 
 def _change(reopen: Reopen) -> str:
     removed, added = ", ".join(reopen.removed_units), ", ".join(reopen.added_units)
+    parts = []
     if removed and added:
-        return f"{removed} replaced by {added}"
-    if removed:
-        return f"no longer requires {removed}"
-    if added:
-        return f"now also requires {added}"
-    return "the question definition changed"
+        parts.append(f"{removed} replaced by {added}")
+    elif removed:
+        parts.append(f"no longer requires {removed}")
+    elif added:
+        parts.append(f"now also requires {added}")
+    parts += reopen.path
+    return "; ".join(parts) or "the question definition changed"

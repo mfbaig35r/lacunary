@@ -102,3 +102,5 @@ class AssessmentRecorded(Fact):
     question: str
     disposition: Disposition
     evidence: tuple[Citation, ...]
+    upstream: tuple[str, ...] = ()
+    """Current assessments this answer relies on. If one reopens or is superseded, so does this."""

@@ -26,9 +26,11 @@ from lacunary.domain.facts import (
 from lacunary.domain.model import (
     Applicability,
     Completeness,
+    DependencyRule,
     Document,
     Exclusion,
     Expected,
+    Family,
     Manifest,
     ParseState,
     Question,
@@ -88,6 +90,7 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
                 question=payload["question"],
                 disposition=Disposition(payload["disposition"]),
                 evidence=tuple(Citation(e["unit"], e["delivery"]) for e in payload["evidence"]),
+                upstream=tuple(payload.get("upstream", ())),
             )
         case "call.started":
             return CallStarted(
@@ -127,7 +130,7 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
                 "question": fact.question,
                 "disposition": str(fact.disposition),
                 "evidence": [{"unit": c.unit, "delivery": c.delivery} for c in fact.evidence],
-            }
+            } | ({"upstream": list(fact.upstream)} if fact.upstream else {})
         case CallStarted():
             return "call.started", {
                 "call_id": fact.call_id,
@@ -162,6 +165,11 @@ def encode_manifest(m: Manifest) -> dict[str, Any]:
         "exclusions": [_drop_empty(asdict(x)) for x in m.exclusions],
         "expected": [asdict(x) for x in m.expected],
         "unenumerated": list(m.unenumerated),
+        "families": [{"id": f.id, "members": list(f.members)} for f in m.families],
+        "rules": [
+            {"document": r.document, "affects": list(r.affects), "reviewed_by": r.reviewed_by}
+            for r in m.rules
+        ],
     }
     return payload | _drop_empty(optional)
 
@@ -196,6 +204,11 @@ def decode_manifest(payload: Mapping[str, Any]) -> Manifest:
         exclusions=tuple(Exclusion(**x) for x in payload.get("exclusions", ())),
         expected=tuple(Expected(**x) for x in payload.get("expected", ())),
         unenumerated=tuple(payload.get("unenumerated", ())),
+        families=tuple(Family(f["id"], tuple(f["members"])) for f in payload.get("families", ())),
+        rules=tuple(
+            DependencyRule(r["document"], tuple(r["affects"]), r["reviewed_by"])
+            for r in payload.get("rules", ())
+        ),
     )
 
 

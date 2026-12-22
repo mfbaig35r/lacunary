@@ -173,6 +173,26 @@ class Question:
 
 
 @dataclass(frozen=True, slots=True)
+class Family:
+    """Documents reviewed together, such as an agreement with its amendments and schedules.
+    Members may be expected but missing. A question whose subject is a family depends on all of
+    it: any change to a member reopens the question unless a dependency rule says otherwise."""
+
+    id: str
+    members: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DependencyRule:
+    """A reviewed statement of reach: a change to `document` in this snapshot can affect only the
+    questions in `affects`. Without one, the reach of a change is unknown (DEP-02)."""
+
+    document: str
+    affects: tuple[str, ...]
+    reviewed_by: str
+
+
+@dataclass(frozen=True, slots=True)
 class Manifest:
     """Normalized membership of a snapshot, as published, in the order received.
 
@@ -189,3 +209,5 @@ class Manifest:
     unenumerated: tuple[str, ...] = ()
     """Candidate items the host knows of but could not enumerate. Requires a non-complete
     inventory."""
+    families: tuple[Family, ...] = ()
+    rules: tuple[DependencyRule, ...] = ()
