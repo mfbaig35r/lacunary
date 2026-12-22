@@ -21,17 +21,21 @@ import lacunary as ly
 
 review = ly.configure(store="sqlite:///review.db")
 
+
 @review.retrieve(refs=lambda rows: [row.source_ref for row in rows])
 async def search(query):
     return await existing_index.search(query)
+
 
 @review.submit(receipt=lambda call: ly.Handoff(full=units_sent_in_full(call.args[0])))
 async def ask(request):
     return await existing_client.send(request)
 
+
 @review.analyze(result=lambda answer: ly.Assessment(answer.question, answer.cited_units))
 async def assess(question, request):
     return parse_result(question, await ask(request))
+
 
 async with review.session(scope=ly.Scope("tenant", "matter", "collection"), actor="me") as run:
     await run.publish(manifest, snapshot="S1")
