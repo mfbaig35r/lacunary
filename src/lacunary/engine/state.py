@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from lacunary.domain import (
     AssessmentRecord,
     CallStarted,
+    CaptureDegraded,
     Document,
     Fact,
     Manifest,
@@ -44,6 +45,7 @@ class ReviewState:
 
     # Exposure is historical and keyed by immutable alias; ratios intersect it with current units.
     retrieved: set[str] = field(default_factory=set)
+    selected: set[str] = field(default_factory=set)
     delivered: set[str] = field(default_factory=set)
     partially_delivered: set[str] = field(default_factory=set)  # diagnostics only, never credit
     deliveries: dict[str, frozenset[str]] = field(default_factory=dict)
@@ -62,6 +64,7 @@ class ReviewState:
     # Controlled-mode intents: every call ever started, and those still without an end marker.
     started_calls: set[str] = field(default_factory=set)
     open_calls: dict[str, CallStarted] = field(default_factory=dict)
+    degraded: dict[str, CaptureDegraded] = field(default_factory=dict)  # open, by event ID
 
     def copy(self) -> ReviewState:
         return ReviewState(
@@ -76,6 +79,7 @@ class ReviewState:
             spanned_units=dict(self.spanned_units),
             unit_identity=dict(self.unit_identity),
             retrieved=set(self.retrieved),
+            selected=set(self.selected),
             delivered=set(self.delivered),
             partially_delivered=set(self.partially_delivered),
             deliveries=dict(self.deliveries),
@@ -89,4 +93,5 @@ class ReviewState:
             unmapped_spans=self.unmapped_spans,
             started_calls=set(self.started_calls),
             open_calls=dict(self.open_calls),
+            degraded=dict(self.degraded),
         )

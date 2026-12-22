@@ -5,12 +5,14 @@ from __future__ import annotations
 from lacunary.domain import (
     APPLICABILITY_BLOCKER,
     Applicability,
+    Completeness,
     Coverage,
     ErrorCode,
     Explanation,
     Gap,
     Inventory,
     NextAction,
+    ObjectiveCoverage,
     Operation,
     ParseState,
     Question,
@@ -32,6 +34,7 @@ def summarize(state: ReviewState) -> Summary:
         seq=state.head,
         snapshot=state.snapshot,
         retrieved=Coverage.of(unit_weights, state.retrieved),
+        selected=Coverage.of(unit_weights, state.selected),
         delivered=Coverage.of(unit_weights, state.delivered),
         analyzed=Coverage.of(unit_weights, analyzed),
         questions=Coverage.of(question_weights, set(state.current)),
@@ -44,7 +47,41 @@ def summarize(state: ReviewState) -> Summary:
         inventory=inventory(state),
         unmapped_spans=state.unmapped_spans,
         transition=state.transition,
+        degraded=tuple(state.degraded),
+        adverse=tuple(sorted(k for k, a in state.current.items() if state.assessments[a].adverse)),
     )
+
+
+def objective_coverage(state: ReviewState) -> dict[str, ObjectiveCoverage]:
+    """Coverage per objective over the units its eligible questions require (MET-02)."""
+    by_objective: dict[str, list[Question]] = {}
+    for question in state.questions.values():
+        by_objective.setdefault(question.objective, []).append(question)
+    stock = inventory(state)
+    complete_inventory = stock is not None and stock.completeness is Completeness.COMPLETE
+    analyzed = {r for k in state.current for r in state.questions[k].requires}
+    result: dict[str, ObjectiveCoverage] = {}
+    for objective, questions in sorted(by_objective.items()):
+        refs = tuple(dict.fromkeys(r for q in questions for r in q.requires))
+        weights = {r: state.units[r].weight for r in refs}
+        blocked = [q.key for q in questions if q.blockers]
+        mapping = "units required by the objective's eligible questions"
+        if not complete_inventory:
+            mapping += "; inventory enumeration is not complete"
+        if blocked:
+            mapping += f"; blocked questions may need more: {', '.join(blocked)}"
+        result[objective] = ObjectiveCoverage(
+            objective=objective,
+            units=refs,
+            retrieved=Coverage.of(weights, state.retrieved),
+            selected=Coverage.of(weights, state.selected),
+            delivered=Coverage.of(weights, state.delivered),
+            analyzed=Coverage.of(weights, analyzed),
+            questions=Coverage.of({q.key: q.weight for q in questions}, set(state.current)),
+            mapping=mapping,
+            mapping_complete=complete_inventory and not blocked,
+        )
+    return result
 
 
 def inventory(state: ReviewState) -> Inventory | None:

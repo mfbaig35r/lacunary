@@ -7,14 +7,15 @@ import inspect
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 import lacunary as ly
-from lacunary.domain import ErrorCode, Rejected, Status
+from lacunary.domain import AssessmentRecorded, ErrorCode, Rejected, Status
+from lacunary.engine import summarize
 from lacunary.stores import SqliteStore
 from lacunary.stores.sqlite import _MIGRATIONS
 from tests.support import EVENTS, decode
@@ -33,6 +34,13 @@ def counter_ids() -> Callable[[str], str]:
         return f"{prefix[kind]}{counts[kind]}"
 
     return ids
+
+
+def _without_session_context(facts: list[Any]) -> list[Any]:
+    """The SDK stamps answers with the session's actor and role, which the fixture omits."""
+    return [
+        replace(f, actor=None, role=None) if isinstance(f, AssessmentRecorded) else f for f in facts
+    ]
 
 
 @dataclass
@@ -89,7 +97,7 @@ def test_decorated_pipeline_records_exactly_the_fixture(review: ly.Review) -> No
             await host.assess("K2", ["U2", "U3b"])
 
     asyncio.run(run_review())
-    assert review.ledger.facts(SCOPE) == [decode(e) for e in EVENTS]
+    assert _without_session_context(review.ledger.facts(SCOPE)) == [decode(e) for e in EVENTS]
     assert review.health == ly.Health(accepted=9)
 
 
@@ -104,7 +112,7 @@ def test_direct_calls_record_the_same_facts_as_decorators(review: ly.Review) -> 
         run.publish(S2, "S2")
         run.record_delivery(["U3b"])
         run.record_assessment("K2", ["U2", "U3b"])
-    assert review.ledger.facts(SCOPE) == [decode(e) for e in EVENTS]
+    assert _without_session_context(review.ledger.facts(SCOPE)) == [decode(e) for e in EVENTS]
 
 
 def test_t01_activity_before_inventory_then_a_gap_then_a_change(review: ly.Review) -> None:
@@ -159,7 +167,9 @@ def test_observe_mode_keeps_the_host_running_and_signals(review: ly.Review) -> N
         assert search() == ["U99"]
     assert handle.health.rejected == 1
     assert signals and signals[0][0] == "UNKNOWN_UNIT"
-    assert handle.ledger.state(SCOPE).head == 1
+    [marker] = handle.ledger.state(SCOPE).degraded.values()  # durable, for reconciliation
+    assert marker.reason.startswith("UNKNOWN_UNIT")
+    assert summarize(handle.ledger.state(SCOPE)).retrieved.count.as_pair() == [0, 3]
     handle.close()
 
 

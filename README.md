@@ -16,7 +16,8 @@ Gate A (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
 - [x] Document accounting: inventory completeness, partial parses, exclusions, expected-but-missing documents, applicability
 - [x] Spans and versions: byte offsets, per-request span coverage, local export provider with chunk mapping
 - [x] Dependencies: typed evidence edges, reverse indexes, conservative family invalidation
-- [ ] Remaining fact catalog, production event schema, engine policy input and checkpoints
+- [x] Fact catalog: selection, capture degradation and reconciliation, per-objective coverage, assessment and call fields
+- [ ] Production event schema, engine policy input and checkpoints, small gate A items
 
 ## Use
 

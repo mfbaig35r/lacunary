@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from typing import Any
 
 from lacunary.domain.facts import (
@@ -16,12 +16,15 @@ from lacunary.domain.facts import (
     CallEnded,
     CallStarted,
     CallStatus,
+    CaptureDegraded,
+    CaptureReconciled,
     Citation,
     DeliveryRecorded,
     Disposition,
     Fact,
     ManifestPublished,
     RetrievalRecorded,
+    SelectionRecorded,
 )
 from lacunary.domain.model import (
     Applicability,
@@ -83,6 +86,13 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
                 partial=tuple(payload["partial"]),
                 spans=_decode_spans(payload),
             )
+        case "selection.recorded":
+            return SelectionRecorded(
+                **header,
+                refs=tuple(payload["refs"]),
+                spans=_decode_spans(payload),
+                **_optional_in(payload, ("stage",)),
+            )
         case "assessment.recorded":
             return AssessmentRecorded(
                 **header,
@@ -90,7 +100,7 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
                 question=payload["question"],
                 disposition=Disposition(payload["disposition"]),
                 evidence=tuple(Citation(e["unit"], e["delivery"]) for e in payload["evidence"]),
-                upstream=tuple(payload.get("upstream", ())),
+                **_optional_in(payload, _ASSESSMENT_OPTIONAL),
             )
         case "call.started":
             return CallStarted(
@@ -98,14 +108,25 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
                 call_id=payload["call_id"],
                 operation=payload["operation"],
                 target=payload["target"],
-                parent=payload["parent"],
+                **_optional_in(payload, _CALL_STARTED_OPTIONAL),
             )
         case "call.ended":
             return CallEnded(
                 **header,
                 call_id=payload["call_id"],
                 status=CallStatus(payload["status"]),
-                error_class=payload["error_class"],
+                **_optional_in(payload, _CALL_ENDED_OPTIONAL),
+            )
+        case "capture.degraded":
+            return CaptureDegraded(
+                **header, reason=payload["reason"], **_optional_in(payload, ("missing",))
+            )
+        case "capture.reconciled":
+            return CaptureReconciled(
+                **header,
+                degraded=payload["degraded"],
+                outcome=payload["outcome"],
+                proof=payload["proof"],
             )
         case other:
             raise ValueError(f"unknown event type {other}")
@@ -124,25 +145,35 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
                 "full": list(fact.full),
                 "partial": list(fact.partial),
             } | _encode_spans(fact.spans)
+        case SelectionRecorded():
+            return "selection.recorded", {"refs": list(fact.refs)} | _encode_spans(
+                fact.spans
+            ) | _optional(fact, ("stage",))
         case AssessmentRecorded():
             return "assessment.recorded", {
                 "assessment_id": fact.assessment_id,
                 "question": fact.question,
                 "disposition": str(fact.disposition),
                 "evidence": [{"unit": c.unit, "delivery": c.delivery} for c in fact.evidence],
-            } | ({"upstream": list(fact.upstream)} if fact.upstream else {})
+            } | _optional(fact, _ASSESSMENT_OPTIONAL)
         case CallStarted():
             return "call.started", {
                 "call_id": fact.call_id,
                 "operation": fact.operation,
                 "target": fact.target,
-                "parent": fact.parent,
-            }
+            } | _optional(fact, _CALL_STARTED_OPTIONAL)
         case CallEnded():
             return "call.ended", {
                 "call_id": fact.call_id,
                 "status": str(fact.status),
-                "error_class": fact.error_class,
+            } | _optional(fact, _CALL_ENDED_OPTIONAL)
+        case CaptureDegraded():
+            return "capture.degraded", {"reason": fact.reason} | _optional(fact, ("missing",))
+        case CaptureReconciled():
+            return "capture.reconciled", {
+                "degraded": fact.degraded,
+                "outcome": fact.outcome,
+                "proof": fact.proof,
             }
     raise TypeError(f"unsupported fact type {type(fact).__name__}")
 
@@ -226,6 +257,39 @@ def _encode_question(q: Question) -> dict[str, Any]:
     if q.applicability_reason is not None:
         row["applicability_reason"] = q.applicability_reason
     return row
+
+
+_ASSESSMENT_OPTIONAL = (
+    "upstream",
+    "actor",
+    "role",
+    "evidence_policy",
+    "conclusion",
+    "adverse",
+    "model",
+    "prompt",
+)
+_CALL_STARTED_OPTIONAL = ("parent", "attempt", "parameters", "model")
+_CALL_ENDED_OPTIONAL = ("error_class", "returned", "truncated")
+
+
+def _optional(fact: Fact, names: tuple[str, ...]) -> dict[str, Any]:
+    """Fields that differ from their defaults, so older records and fixtures keep their shape."""
+    defaults = {f.name: f.default for f in fields(fact)}
+    out: dict[str, Any] = {}
+    for name in names:
+        value = getattr(fact, name)
+        if value != defaults[name]:
+            out[name] = list(value) if isinstance(value, tuple) else value
+    return out
+
+
+def _optional_in(payload: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
+    return {
+        name: tuple(payload[name]) if isinstance(payload[name], list) else payload[name]
+        for name in names
+        if name in payload
+    }
 
 
 def _encode_spans(spans: tuple[Span, ...]) -> dict[str, Any]:

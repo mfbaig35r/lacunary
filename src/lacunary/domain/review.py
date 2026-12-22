@@ -125,11 +125,28 @@ class Inventory:
 
 
 @dataclass(frozen=True, slots=True)
+class ObjectiveCoverage:
+    """Coverage for one objective. Both sides are restricted to the units its eligible questions
+    require; `mapping` says how that set was formed and whether it can be relied on (MET-02)."""
+
+    objective: str
+    units: tuple[str, ...]
+    retrieved: Coverage
+    selected: Coverage
+    delivered: Coverage
+    analyzed: Coverage
+    questions: Coverage
+    mapping: str
+    mapping_complete: bool
+
+
+@dataclass(frozen=True, slots=True)
 class Summary:
     scope: Scope | None
     seq: int
     snapshot: str | None
     retrieved: Coverage
+    selected: Coverage
     delivered: Coverage
     analyzed: Coverage
     questions: Coverage
@@ -142,6 +159,8 @@ class Summary:
     inventory: Inventory | None
     unmapped_spans: int
     transition: Transition | None
+    degraded: tuple[str, ...]  # open capture degradations, by event ID
+    adverse: tuple[str, ...]  # current answers that found an issue; remediation is open
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +173,13 @@ class AssessmentRecord:
     snapshot: str
     evidence: tuple[Citation, ...]
     dependencies: tuple[Dependency, ...] = ()
+    actor: str | None = None
+    role: str | None = None
+    conclusion: str | None = None
+    adverse: bool = False
+    model: str | None = None
+    prompt: str | None = None
+    evidence_policy: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

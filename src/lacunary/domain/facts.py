@@ -21,6 +21,7 @@ class Provenance:
     actor: str | None = None
     run_id: str | None = None
     producer: str | None = None
+    role: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -47,6 +48,15 @@ class RetrievalRecorded(Fact):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class SelectionRecorded(Fact):
+    """References a reranker or prompt builder kept, at a named stage. Selection is not delivery."""
+
+    refs: tuple[str, ...]
+    spans: tuple[Span, ...] = ()
+    stage: str = "selection"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class DeliveryRecorded(Fact):
     """An acknowledged handoff at a boundary. `full` units arrived complete in this one request;
     `partial` units were truncated and are kept as diagnostics only (OBS-02)."""
@@ -68,6 +78,10 @@ class CallStarted(Fact):
     operation: str
     target: str
     parent: str | None = None
+    attempt: int = 1
+    parameters: str | None = None
+    """A sanitized reference to the call's parameters, never their content."""
+    model: str | None = None
 
 
 class CallStatus(StrEnum):
@@ -82,6 +96,8 @@ class CallEnded(Fact):
     call_id: str
     status: CallStatus
     error_class: str | None = None
+    returned: int | None = None  # references the call returned or delivered, when known
+    truncated: bool = False
 
 
 class Disposition(StrEnum):
@@ -104,3 +120,29 @@ class AssessmentRecorded(Fact):
     evidence: tuple[Citation, ...]
     upstream: tuple[str, ...] = ()
     """Current assessments this answer relies on. If one reopens or is superseded, so does this."""
+    actor: str | None = None  # from the trusted session, never from model output
+    role: str | None = None
+    evidence_policy: str | None = None
+    conclusion: str | None = None
+    """An opaque reference to the conclusion; its text stays with the host (GOV-01)."""
+    adverse: bool = False
+    """The review found an issue. The question still counts as analyzed; remediation is open."""
+    model: str | None = None
+    prompt: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CaptureDegraded(Fact):
+    """Capture is known to be incomplete from here: something happened that was not recorded."""
+
+    reason: str
+    missing: tuple[str, ...] = ()  # what is known to be missing, such as "submit call c-7"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CaptureReconciled(Fact):
+    """A degradation was resolved, with the proof the host relied on."""
+
+    degraded: str  # event ID of the CaptureDegraded fact
+    outcome: str  # "recovered" when the missing facts were recorded since, "lost" otherwise
+    proof: str

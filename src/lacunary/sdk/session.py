@@ -16,6 +16,8 @@ from lacunary.domain import (
     CallEnded,
     CallStarted,
     CallStatus,
+    CaptureDegraded,
+    CaptureReconciled,
     Citation,
     DeliveryRecorded,
     Disposition,
@@ -30,6 +32,7 @@ from lacunary.domain import (
     Rejected,
     RetrievalRecorded,
     Scope,
+    SelectionRecorded,
     Span,
     Summary,
 )
@@ -41,6 +44,7 @@ from lacunary.engine import (
     rank,
     summarize,
 )
+from lacunary.sdk.types import Assessment
 
 if TYPE_CHECKING:
     from lacunary.sdk.review import Review
@@ -49,11 +53,14 @@ PRODUCER = "lacunary.sdk"
 
 
 class Session:
-    def __init__(self, review: Review, scope: Scope, actor: str, run_id: str) -> None:
+    def __init__(
+        self, review: Review, scope: Scope, actor: str, run_id: str, role: str = "agent"
+    ) -> None:
         self._review = review
         self.scope = scope
         self.actor = actor
         self.run_id = run_id
+        self.role = role
         self.snapshot = review.ledger.state(scope).snapshot
 
     def publish(self, manifest: Manifest, snapshot: str) -> Receipt:
@@ -71,7 +78,7 @@ class Session:
             self.scope,
             self._id("command"),
             facts,
-            Provenance(actor=self.actor, run_id=self.run_id, producer=PRODUCER),
+            Provenance(actor=self.actor, run_id=self.run_id, producer=PRODUCER, role=self.role),
         )
         self._review._count(accepted=len(receipt.accepted), deduplicated=len(receipt.deduplicated))
         return receipt
@@ -92,6 +99,19 @@ class Session:
         self, question: str, cites: Sequence[str], disposition: str = "present"
     ) -> Receipt:
         return self.record(self.assessment(question, cites, disposition))
+
+    def record_selection(
+        self, refs: Sequence[str] = (), spans: Sequence[Span] = (), stage: str = "selection"
+    ) -> Receipt:
+        return self.record(self.selection(refs, spans, stage=stage))
+
+    def reconcile_capture(self, degraded: str, outcome: str, proof: str) -> Receipt:
+        """Close a capture degradation: `recovered` once the missing facts have been recorded,
+        `lost` when they cannot be. `proof` names what the host relied on."""
+        return self.record(self.capture_reconciled(degraded, outcome, proof))
+
+    def open_degradations(self) -> tuple[CaptureDegraded, ...]:
+        return tuple(self._state().degraded.values())
 
     def unresolved(self) -> tuple[CallStarted, ...]:
         """Calls whose intent was recorded but whose outcome never was."""
@@ -115,6 +135,18 @@ class Session:
             spans=tuple(spans),
         )
 
+    def selection(
+        self, refs: Sequence[str] = (), spans: Sequence[Span] = (), stage: str = "selection"
+    ) -> SelectionRecorded:
+        return SelectionRecorded(
+            event_id=self._id("event"),
+            scope=self.scope,
+            snapshot=self._bound(),
+            refs=tuple(refs),
+            spans=tuple(spans),
+            stage=stage,
+        )
+
     def delivery(
         self,
         full: Sequence[str] = (),
@@ -132,8 +164,35 @@ class Session:
             spans=tuple(spans),
         )
 
+    def answer(
+        self, answer: Assessment, model: str | None = None, prompt: str | None = None
+    ) -> AssessmentRecorded:
+        """An assessment from an extractor's structured result. Actor and role come from this
+        session, never from the result."""
+        return self.assessment(
+            answer.question,
+            answer.cites,
+            answer.disposition,
+            upstream=answer.upstream,
+            evidence_policy=answer.evidence_policy,
+            conclusion=answer.conclusion,
+            adverse=answer.adverse,
+            model=model,
+            prompt=prompt,
+        )
+
     def assessment(
-        self, question: str, cites: Sequence[str], disposition: str = "present"
+        self,
+        question: str,
+        cites: Sequence[str],
+        disposition: str = "present",
+        *,
+        upstream: Sequence[str] = (),
+        evidence_policy: str | None = None,
+        conclusion: str | None = None,
+        adverse: bool = False,
+        model: str | None = None,
+        prompt: str | None = None,
     ) -> AssessmentRecorded:
         """An answer whose cited units are each linked to the latest delivery that carried them
         in full. A unit never delivered in full cannot be cited; the refusal is kept."""
@@ -157,10 +216,26 @@ class Session:
             question=question,
             disposition=Disposition(disposition),
             evidence=tuple(evidence),
+            upstream=tuple(upstream),
+            actor=self.actor,
+            role=self.role,
+            evidence_policy=evidence_policy,
+            conclusion=conclusion,
+            adverse=adverse,
+            model=model,
+            prompt=prompt,
         )
 
     def call_started(
-        self, call_id: str, operation: str, target: str, parent: str | None = None
+        self,
+        call_id: str,
+        operation: str,
+        target: str,
+        parent: str | None = None,
+        *,
+        attempt: int = 1,
+        parameters: str | None = None,
+        model: str | None = None,
     ) -> CallStarted:
         return CallStarted(
             event_id=self._id("event"),
@@ -170,10 +245,19 @@ class Session:
             operation=operation,
             target=target,
             parent=parent,
+            attempt=attempt,
+            parameters=parameters,
+            model=model,
         )
 
     def call_ended(
-        self, call_id: str, status: CallStatus, error_class: str | None = None
+        self,
+        call_id: str,
+        status: CallStatus,
+        error_class: str | None = None,
+        *,
+        returned: int | None = None,
+        truncated: bool = False,
     ) -> CallEnded:
         return CallEnded(
             event_id=self._id("event"),
@@ -182,6 +266,27 @@ class Session:
             call_id=call_id,
             status=status,
             error_class=error_class,
+            returned=returned,
+            truncated=truncated,
+        )
+
+    def capture_degraded(self, reason: str, missing: Sequence[str] = ()) -> CaptureDegraded:
+        return CaptureDegraded(
+            event_id=self._id("event"),
+            scope=self.scope,
+            snapshot=self._bound(),
+            reason=reason,
+            missing=tuple(missing),
+        )
+
+    def capture_reconciled(self, degraded: str, outcome: str, proof: str) -> CaptureReconciled:
+        return CaptureReconciled(
+            event_id=self._id("event"),
+            scope=self.scope,
+            snapshot=self._bound(),
+            degraded=degraded,
+            outcome=outcome,
+            proof=proof,
         )
 
     def coverage(self) -> Summary:
@@ -254,6 +359,14 @@ class AsyncSession:
         self, question: str, cites: Sequence[str], disposition: str = "present"
     ) -> Receipt:
         return self.sync.record_assessment(question, cites, disposition)
+
+    async def record_selection(
+        self, refs: Sequence[str] = (), spans: Sequence[Span] = (), stage: str = "selection"
+    ) -> Receipt:
+        return self.sync.record_selection(refs, spans, stage)
+
+    async def reconcile_capture(self, degraded: str, outcome: str, proof: str) -> Receipt:
+        return self.sync.reconcile_capture(degraded, outcome, proof)
 
     async def unresolved(self) -> tuple[CallStarted, ...]:
         return self.sync.unresolved()

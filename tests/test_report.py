@@ -57,7 +57,16 @@ def test_report_after_the_amendment_explains_the_reopening(ledger: Ledger) -> No
     assert report["next_action"]["missing_units"] == ["U3b"]
     [stale] = report["stale"]
     assert "U3a replaced by U3b" in stale["reason"]
-    assert report["current"] == [{"question": "K1", "assessment": "A1", "cites": ["U1"]}]
+    assert report["current"] == [
+        {
+            "question": "K1",
+            "assessment": "A1",
+            "cites": ["U1"],
+            "actor": None,  # fixture facts carry no session context
+            "role": None,
+            "adverse": False,
+        }
+    ]
 
 
 def test_markdown_carries_numbers_blockers_and_notice(ledger: Ledger) -> None:

@@ -11,6 +11,8 @@ from lacunary.domain import (
     AssessmentRecorded,
     CallEnded,
     CallStarted,
+    CaptureDegraded,
+    CaptureReconciled,
     Completeness,
     DeliveryRecorded,
     ErrorCode,
@@ -22,6 +24,7 @@ from lacunary.domain import (
     Reopen,
     ReopenCode,
     RetrievalRecorded,
+    SelectionRecorded,
     Transition,
 )
 from lacunary.domain.model import (
@@ -85,13 +88,13 @@ def _admit(state: ReviewState, fact: Fact) -> bool:
         _require(prior == fact, ErrorCode.EVENT_ID_CONFLICT, fact, "event ID reused")
         return False
     _require(fact.seq == state.head + 1, ErrorCode.SEQUENCE, fact, f"expected seq {state.head + 1}")
-    if isinstance(fact, CallStarted | CallEnded):
-        pass  # call markers stay with the snapshot they began under, even after it retires
+    if isinstance(fact, CallStarted | CallEnded | CaptureDegraded | CaptureReconciled):
+        pass  # markers stay with the snapshot they began under, even after it retires
     elif isinstance(fact, ManifestPublished):
         _require(fact.snapshot != UNBOUND, ErrorCode.RESERVED_SNAPSHOT, fact, fact.snapshot)
     elif fact.snapshot == UNBOUND:
         _require(
-            isinstance(fact, RetrievalRecorded | DeliveryRecorded),
+            isinstance(fact, RetrievalRecorded | SelectionRecorded | DeliveryRecorded),
             ErrorCode.STALE_SNAPSHOT,
             fact,
             "an assessment needs a published snapshot",
@@ -112,6 +115,8 @@ def _apply(state: ReviewState, fact: Fact) -> list[Reopen]:
             return _publish(state, fact)
         case RetrievalRecorded():
             _retrieve(state, fact)
+        case SelectionRecorded():
+            _select(state, fact)
         case DeliveryRecorded():
             _deliver(state, fact)
         case AssessmentRecorded():
@@ -128,6 +133,22 @@ def _apply(state: ReviewState, fact: Fact) -> list[Reopen]:
         case CallEnded():
             _require(fact.call_id in state.open_calls, ErrorCode.UNKNOWN_CALL, fact, fact.call_id)
             del state.open_calls[fact.call_id]
+        case CaptureDegraded():
+            state.degraded[fact.event_id] = fact
+        case CaptureReconciled():
+            _require(
+                fact.degraded in state.degraded,
+                ErrorCode.UNKNOWN_DEGRADATION,
+                fact,
+                f"{fact.degraded} is not an open capture degradation",
+            )
+            _require(
+                fact.outcome in ("recovered", "lost"),
+                ErrorCode.SCHEMA,
+                fact,
+                "outcome must be recovered or lost",
+            )
+            del state.degraded[fact.degraded]
         case _:
             raise TypeError(f"unsupported fact type {type(fact).__name__}")
     return []
@@ -347,6 +368,16 @@ def _retrieve(state: ReviewState, fact: RetrievalRecorded) -> None:
     state.unmapped_spans += unmapped
 
 
+def _select(state: ReviewState, fact: SelectionRecorded) -> None:
+    if fact.snapshot == UNBOUND:
+        state.unbound_refs.update(fact.refs)
+        return
+    _require(set(fact.refs) <= state.units.keys(), ErrorCode.UNKNOWN_UNIT, fact, "selected ref")
+    full, touched, unmapped = _cover(state, fact, fact.spans)
+    state.selected.update(fact.refs, full, touched)
+    state.unmapped_spans += unmapped
+
+
 def _deliver(state: ReviewState, fact: DeliveryRecorded) -> None:
     full, partial = set(fact.full), set(fact.partial)
     _require(fact.boundary == MODEL_BOUNDARY, ErrorCode.UNSUPPORTED_BOUNDARY, fact, fact.boundary)
@@ -405,6 +436,13 @@ def _assess(state: ReviewState, fact: AssessmentRecorded) -> list[Reopen]:
         snapshot=fact.snapshot,
         evidence=fact.evidence,
         dependencies=edges(state, question, (c.delivery for c in fact.evidence), fact.upstream),
+        actor=fact.actor,
+        role=fact.role,
+        conclusion=fact.conclusion,
+        adverse=fact.adverse,
+        model=fact.model,
+        prompt=fact.prompt,
+        evidence_policy=fact.evidence_policy,
     )
     for upstream in fact.upstream:
         state.downstream[upstream] = state.downstream.get(upstream, frozenset()) | {
@@ -482,6 +520,9 @@ def _size(unit: Unit) -> int:
 _KINDS: dict[type[Fact], str] = {
     ManifestPublished: "manifests",
     RetrievalRecorded: "retrievals",
+    SelectionRecorded: "selections",
+    CaptureDegraded: "capture_degraded",
+    CaptureReconciled: "capture_reconciled",
     DeliveryRecorded: "deliveries",
     AssessmentRecorded: "assessments",
     CallStarted: "calls_started",

@@ -20,7 +20,14 @@ from lacunary.domain import (
     Transition,
 )
 from lacunary.domain.codec import encode_scope
-from lacunary.engine import ReviewState, explain, next_action, rank, summarize
+from lacunary.engine import (
+    ReviewState,
+    explain,
+    next_action,
+    objective_coverage,
+    rank,
+    summarize,
+)
 
 NOTICE = (
     "Lacunary reports review coverage from recorded evidence. It does not give legal opinions, "
@@ -55,6 +62,12 @@ def build_report(
             f"{len(state.open_calls)} controlled calls have no recorded outcome. Reconcile them "
             "before relying on this report."
         )
+    if state.degraded:
+        limitations.insert(
+            0,
+            f"Capture is degraded: {len(state.degraded)} unreconciled markers. Activity went "
+            "unrecorded, so coverage may be understated until they are reconciled.",
+        )
     if summary.unmapped_spans:
         limitations.append(
             f"{summary.unmapped_spans} observed byte ranges matched no canonical unit and are "
@@ -75,7 +88,7 @@ def build_report(
         "method": METHOD,
         "coverage": {
             name: _coverage(getattr(summary, name), withheld)
-            for name in ("retrieved", "delivered", "analyzed", "questions")
+            for name in ("retrieved", "selected", "delivered", "analyzed", "questions")
         },
         "statuses": counts,
         "current": [
@@ -83,6 +96,9 @@ def build_report(
                 "question": key,
                 "assessment": assessment_id,
                 "cites": [c.unit for c in state.assessments[assessment_id].evidence],
+                "actor": state.assessments[assessment_id].actor,
+                "role": state.assessments[assessment_id].role,
+                "adverse": state.assessments[assessment_id].adverse,
             }
             for key, assessment_id in sorted(summary.current.items())
         ],
@@ -95,6 +111,26 @@ def build_report(
         "unbound_refs": summary.unbound_refs,
         "inventory": None if stock is None else _inventory(stock),
         "last_change": _transition(summary.transition),
+        "objectives": [
+            {
+                "objective": o.objective,
+                "units": list(o.units),
+                "coverage": {
+                    name: _coverage(getattr(o, name), withheld)
+                    for name in ("retrieved", "selected", "delivered", "analyzed", "questions")
+                },
+                "mapping": o.mapping,
+                "mapping_complete": o.mapping_complete,
+            }
+            for o in objective_coverage(state).values()
+        ],
+        "adverse_open_remediation": list(summary.adverse),
+        "capture": {
+            "open_degradations": [
+                {"event": eid, "reason": d.reason, "missing": list(d.missing), "seq": d.seq}
+                for eid, d in state.degraded.items()
+            ],
+        },
         "unresolved_calls": [
             {
                 "call_id": c.call_id,
@@ -167,7 +203,24 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines += ["", "## Current answers", ""]
         lines += [
             f"- **{a['question']}**: {a['assessment']} citing {', '.join(a['cites'])}"
+            + (f" ({a['role']} {a['actor']})" if a["actor"] else "")
+            + (", issue found, remediation open" if a["adverse"] else "")
             for a in report["current"]
+        ]
+    if len(report["objectives"]) > 1:
+        lines += ["", "## By objective", "", "| Objective | Delivered | Questions | Mapping |"]
+        lines.append("| --- | --- | --- | --- |")
+        for o in report["objectives"]:
+            lines.append(
+                f"| {o['objective']} | {_cell(o['coverage']['delivered']['count'])} | "
+                f"{_cell(o['coverage']['questions']['count'])} | "
+                f"{'complete' if o['mapping_complete'] else 'incomplete'} |"
+            )
+    if report["capture"]["open_degradations"]:
+        lines += ["", "## Capture problems awaiting reconciliation", ""]
+        lines += [
+            f"- {d['event']} at sequence {d['seq']}: {d['reason']}"
+            for d in report["capture"]["open_degradations"]
         ]
     if report["unresolved_calls"]:
         lines += ["", "## Unresolved calls", ""]

@@ -54,6 +54,15 @@ class Assessment:
     question: str
     cites: Sequence[str]
     disposition: str = "present"
+    conclusion: str | None = None
+    """An opaque reference to the conclusion, such as a row ID in the host's store."""
+    adverse: bool = False
+    """True when the review found an issue. The question still counts as analyzed."""
+    evidence_policy: str | None = None
+    upstream: Sequence[str] = ()
+    """Assessment IDs of current answers this one relies on."""
+    model: str | None = None
+    prompt: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

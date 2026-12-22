@@ -25,7 +25,16 @@ from typing import Any, ParamSpec, TypeVar
 
 from lacunary.application import Ledger
 from lacunary.application.ledger import utc_now
-from lacunary.domain import CallStatus, Fact, Rejected, Scope, Span
+from lacunary.domain import (
+    CallStatus,
+    DeliveryRecorded,
+    Fact,
+    Rejected,
+    RetrievalRecorded,
+    Scope,
+    SelectionRecorded,
+    Span,
+)
 from lacunary.sdk.session import Session, SessionContext
 from lacunary.sdk.types import (
     Assessment,
@@ -87,8 +96,13 @@ class Review:
     def health(self) -> Health:
         return self._health
 
-    def session(self, scope: Scope, actor: str, run_id: str | None = None) -> SessionContext:
-        return SessionContext(self, lambda: Session(self, scope, actor, run_id or self.ids("run")))
+    def session(
+        self, scope: Scope, actor: str, run_id: str | None = None, role: str = "agent"
+    ) -> SessionContext:
+        """A session pins the trusted actor and role; extracted model output never sets them."""
+        return SessionContext(
+            self, lambda: Session(self, scope, actor, run_id or self.ids("run"), role)
+        )
 
     def current(self) -> Session | None:
         return self._current.get()
@@ -100,22 +114,35 @@ class Review:
         spans: Callable[[Any], Sequence[Span]] | None = None,
         chunks: Callable[[Any], Sequence[str]] | None = None,
         chunk_map: ChunkMap | None = None,
+        params: Callable[..., str] | None = None,
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
         """Record what a retrieval returned to its caller. Give exactly one selector: unit
-        `refs`, verbatim `spans`, or host `chunks` resolved through `chunk_map`."""
-        if sum(s is not None for s in (refs, spans, chunks)) != 1:
-            raise ValueError("retrieve needs exactly one of refs, spans or chunks")
-        if chunks is not None and chunk_map is None:
-            raise ValueError("retrieve(chunks=...) needs a chunk_map to resolve them")
+        `refs`, verbatim `spans`, or host `chunks` resolved through `chunk_map`. `params`, if
+        given, receives the call's arguments and returns a sanitized reference to them."""
+        select = self._selector("retrieve", refs, spans, chunks, chunk_map)
 
         def observe(session: Session, call: Call) -> list[Fact]:
-            found = list(refs(call.response)) if refs else []
-            located = list(spans(call.response)) if spans else []
-            if chunks is not None:
-                located += self._resolve(chunk_map, chunks(call.response))
-            return [session.retrieval(found, located)]
+            return [session.retrieval(*select(call.response))]
 
-        return self._decorator("retrieve", observe)
+        return self._decorator("retrieve", observe, _Details(params))
+
+    def select(
+        self,
+        *,
+        refs: Callable[[Any], Sequence[str]] | None = None,
+        spans: Callable[[Any], Sequence[Span]] | None = None,
+        chunks: Callable[[Any], Sequence[str]] | None = None,
+        chunk_map: ChunkMap | None = None,
+        stage: str = "selection",
+        params: Callable[..., str] | None = None,
+    ) -> Callable[[Callable[P, R]], Callable[P, R]]:
+        """Record what a reranker or prompt builder kept. Selection is not delivery."""
+        choose = self._selector("select", refs, spans, chunks, chunk_map)
+
+        def observe(session: Session, call: Call) -> list[Fact]:
+            return [session.selection(*choose(call.response), stage=stage)]
+
+        return self._decorator("select", observe, _Details(params))
 
     def submit(
         self,
@@ -123,6 +150,8 @@ class Review:
         receipt: Callable[[Call], Handoff | None],
         boundary: str = "model",
         chunk_map: ChunkMap | None = None,
+        model: str | None = None,
+        params: Callable[..., str] | None = None,
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
         """Record what an acknowledged request delivered. The receipt extractor sees the final
         request and response and returns what was confirmed sent, or None when it cannot tell."""
@@ -140,23 +169,53 @@ class Review:
                 located += self._resolve(chunk_map, handoff.chunks)
             return [session.delivery(handoff.full, handoff.partial, boundary, located)]
 
-        return self._decorator("submit", observe)
+        return self._decorator("submit", observe, _Details(params, model))
 
     def analyze(
-        self, *, result: Callable[[Any], Assessment | None]
+        self,
+        *,
+        result: Callable[[Any], Assessment | None],
+        model: str | None = None,
+        prompt: str | None = None,
+        params: Callable[..., str] | None = None,
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
-        """Record the structured answer a function produced. None means it produced no answer."""
+        """Record the structured answer a function produced. None means it produced no answer.
+        `model` and `prompt` name the revisions that produced it."""
 
         def observe(session: Session, call: Call) -> list[Fact]:
             answer = result(call.response)
             if answer is None:
                 return []
-            return [session.assessment(answer.question, answer.cites, answer.disposition)]
+            return [
+                session.answer(answer, model=answer.model or model, prompt=answer.prompt or prompt)
+            ]
 
-        return self._decorator("analyze", observe)
+        return self._decorator("analyze", observe, _Details(params, model))
 
     def close(self) -> None:
         self.ledger.close()
+
+    def _selector(
+        self,
+        name: str,
+        refs: Callable[[Any], Sequence[str]] | None,
+        spans: Callable[[Any], Sequence[Span]] | None,
+        chunks: Callable[[Any], Sequence[str]] | None,
+        chunk_map: ChunkMap | None,
+    ) -> Callable[[Any], tuple[list[str], list[Span]]]:
+        if sum(s is not None for s in (refs, spans, chunks)) != 1:
+            raise ValueError(f"{name} needs exactly one of refs, spans or chunks")
+        if chunks is not None and chunk_map is None:
+            raise ValueError(f"{name}(chunks=...) needs a chunk_map to resolve them")
+
+        def pick(response: Any) -> tuple[list[str], list[Span]]:
+            found = list(refs(response)) if refs else []
+            located = list(spans(response)) if spans else []
+            if chunks is not None:
+                located += self._resolve(chunk_map, chunks(response))
+            return found, located
+
+        return pick
 
     def _resolve(self, chunk_map: ChunkMap | None, chunk_ids: Sequence[str]) -> list[Span]:
         """Resolve chunks to spans. Unresolved chunks are signaled, never guessed."""
@@ -168,14 +227,14 @@ class Review:
         return list(mapping.spans)
 
     def _decorator(
-        self, operation: str, observe: Observer
+        self, operation: str, observe: Observer, details: _Details
     ) -> Callable[[Callable[P, R]], Callable[P, R]]:
         def decorate(fn: Callable[P, R]) -> Callable[P, R]:
             if inspect.iscoroutinefunction(fn):
 
                 @functools.wraps(fn)
                 async def async_wrapper(*args: P.args, **kwargs: P.kwargs) -> Any:
-                    frame = self._begin(operation, fn)
+                    frame = self._begin(operation, fn, details, args, kwargs)
                     try:
                         response = await fn(*args, **kwargs)
                     except BaseException as exc:
@@ -190,7 +249,7 @@ class Review:
 
             @functools.wraps(fn)
             def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-                frame = self._begin(operation, fn)
+                frame = self._begin(operation, fn, details, args, kwargs)
                 try:
                     response = fn(*args, **kwargs)
                 except BaseException as exc:
@@ -205,7 +264,14 @@ class Review:
 
         return decorate
 
-    def _begin(self, operation: str, fn: Callable[..., Any]) -> _Frame | None:
+    def _begin(
+        self,
+        operation: str,
+        fn: Callable[..., Any],
+        details: _Details,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> _Frame | None:
         """Before dispatch. Controlled mode needs a session and a durable intent, or the host
         function never runs."""
         session = self._current.get()
@@ -218,8 +284,16 @@ class Review:
         call_id = self.ids("call")
         controlled = self.mode is Mode.CONTROLLED
         if controlled:
-            intent = session.call_started(call_id, operation, fn.__qualname__, self._call.get())
             try:
+                parameters = details.params(*args, **kwargs) if details.params else None
+                intent = session.call_started(
+                    call_id,
+                    operation,
+                    fn.__qualname__,
+                    self._call.get(),
+                    parameters=parameters,
+                    model=details.model,
+                )
                 session.record(intent)
             except Exception as exc:
                 self._problem(exc)
@@ -259,7 +333,12 @@ class Review:
         try:
             facts = observe(session, call)
             if frame.controlled:
-                facts.append(session.call_ended(frame.call_id, CallStatus.OK))
+                returned, truncated = _outcome(facts)
+                facts.append(
+                    session.call_ended(
+                        frame.call_id, CallStatus.OK, returned=returned, truncated=truncated
+                    )
+                )
             if facts:
                 session.record(*facts)
         except Exception as exc:
@@ -267,6 +346,16 @@ class Review:
             if frame.controlled:
                 self._close_unknown(frame, exc)
                 raise CaptureError(code, str(exc)) from exc
+            self._mark_degraded(session, frame.call_id, code, exc)
+
+    def _mark_degraded(self, session: Session, call_id: str, code: str, exc: Exception) -> None:
+        """Observe mode carried on without a record. Leave a durable marker saying so, for
+        reconciliation; if the ledger cannot take even that, the health signal is all there is."""
+        detail = exc.detail if isinstance(exc, Rejected) else type(exc).__name__
+        try:
+            session.record(session.capture_degraded(f"{code}: {detail}", (f"call {call_id}",)))
+        except Exception as recording:
+            self._problem(recording)
 
     def _close_unknown(self, frame: _Frame, exc: Exception) -> None:
         """The call ran but its evidence could not be recorded: close the intent as unknown so
@@ -302,6 +391,28 @@ class Review:
 
 
 Observer = Callable[[Session, Call], list[Fact]]
+
+
+@dataclass(frozen=True, slots=True)
+class _Details:
+    params: Callable[..., str] | None = None
+    model: str | None = None
+
+
+def _outcome(facts: list[Fact]) -> tuple[int | None, bool]:
+    """How many references a call returned or delivered, and whether any were truncated."""
+    if not facts:
+        return None, False
+    returned, truncated = 0, False
+    for fact in facts:
+        if isinstance(fact, RetrievalRecorded | SelectionRecorded):
+            returned += len(fact.refs) + len(fact.spans)
+        elif isinstance(fact, DeliveryRecorded):
+            returned += len(fact.full) + len(fact.partial) + len(fact.spans)
+            truncated = truncated or bool(fact.partial)
+        else:
+            return None, False
+    return returned, truncated
 
 
 @dataclass(frozen=True, slots=True)
