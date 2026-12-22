@@ -202,6 +202,7 @@ def _deliver(state: ReviewState, fact: DeliveryRecorded) -> None:
         return
     _require((full | partial) <= state.units.keys(), ErrorCode.UNKNOWN_UNIT, fact, "delivered ref")
     state.delivered.update(full)
+    state.partially_delivered.update(partial)
     state.deliveries[fact.event_id] = frozenset(full)
 
 

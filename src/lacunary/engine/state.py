@@ -41,6 +41,7 @@ class ReviewState:
     # Exposure is historical and keyed by immutable alias; ratios intersect it with current units.
     retrieved: set[str] = field(default_factory=set)
     delivered: set[str] = field(default_factory=set)
+    partially_delivered: set[str] = field(default_factory=set)  # diagnostics only, never credit
     deliveries: dict[str, frozenset[str]] = field(default_factory=dict)
 
     assessments: dict[str, AssessmentRecord] = field(default_factory=dict)
@@ -67,6 +68,7 @@ class ReviewState:
             unit_identity=dict(self.unit_identity),
             retrieved=set(self.retrieved),
             delivered=set(self.delivered),
+            partially_delivered=set(self.partially_delivered),
             deliveries=dict(self.deliveries),
             assessments=dict(self.assessments),
             current=dict(self.current),

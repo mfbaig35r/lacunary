@@ -33,7 +33,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "examples", "scripts"]
+files = ["src", "tests", "examples", "scripts", "evaluation"]
 
 [[tool.mypy.overrides]]
 module = ["jsonschema", "jsonschema.*"]
@@ -52,7 +52,7 @@ name = "Layers: entry points, application, engine and stores, domain"
 type = "layers"
 layers = [
     "lacunary.sdk | lacunary.adapters",
-    "lacunary.application",
+    "lacunary.application | lacunary.evaluation",
     "lacunary.engine | lacunary.stores",
     "lacunary.domain",
 ]

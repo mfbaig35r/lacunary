@@ -1,0 +1,81 @@
+{
+  "corpus": "portfolio-v1",
+  "revision": "1",
+  "describes": "S2, the final snapshot",
+  "labels": [
+    {
+      "issue_id": "I1-ordinary-assignment",
+      "question": "K1",
+      "present": true,
+      "severity": "medium",
+      "expected": "assignment_consent_required",
+      "necessary_sources": [
+        "U1"
+      ]
+    },
+    {
+      "issue_id": "I2-superseding-amendment",
+      "question": "K2",
+      "present": true,
+      "severity": "high",
+      "expected": "coc_termination_right",
+      "necessary_sources": [
+        "U2",
+        "U3b"
+      ]
+    },
+    {
+      "issue_id": "I3-unreadable-scan",
+      "question": "K3",
+      "present": true,
+      "severity": "high",
+      "expected": "uncapped_liability",
+      "necessary_sources": []
+    },
+    {
+      "issue_id": "I4-unusual-wording",
+      "question": "K4",
+      "present": true,
+      "severity": "medium",
+      "expected": "assignment_consent_required",
+      "alternatives": [
+        "transfer_approval_required"
+      ],
+      "necessary_sources": [
+        "U6"
+      ]
+    },
+    {
+      "issue_id": "I5-misleading-snippet",
+      "question": "K5",
+      "present": true,
+      "severity": "high",
+      "expected": "uncapped_liability",
+      "necessary_sources": [
+        "U7"
+      ]
+    },
+    {
+      "issue_id": "C1-standard-governing-law",
+      "question": "K6",
+      "present": false
+    },
+    {
+      "issue_id": "C2-mutual-convenience-termination",
+      "question": "K7",
+      "present": false
+    },
+    {
+      "issue_id": "I6-missing-clause",
+      "question": "K8",
+      "present": true,
+      "severity": "high",
+      "expected": "missing_breach_notification",
+      "necessary_sources": [
+        "U9",
+        "U10",
+        "U11"
+      ]
+    }
+  ]
+}

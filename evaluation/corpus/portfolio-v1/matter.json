@@ -1,0 +1,407 @@
+{
+  "corpus": "portfolio-v1",
+  "description": "Synthetic customer portfolio. Public-safe invented text; no real parties.",
+  "scope": {
+    "tenant": "eval",
+    "matter": "portfolio",
+    "collection": "customers"
+  },
+  "families": {
+    "F1": [
+      "D1",
+      "D2"
+    ],
+    "F2": [
+      "D3"
+    ],
+    "F3": [
+      "D4",
+      "D5"
+    ]
+  },
+  "questions": {
+    "K1": "May either party assign the agreement without the other party's consent?",
+    "K2": "After any amendment, does a change of control of the Customer let the Supplier terminate?",
+    "K3": "Is either party's liability uncapped or unlimited?",
+    "K4": "May either party assign the agreement without the other party's consent?",
+    "K5": "Is either party's liability uncapped or unlimited?",
+    "K6": "Which law governs the agreement?",
+    "K7": "Can either party terminate the agreement for convenience?",
+    "K8": "Must the Supplier notify the Customer of a personal data breach?"
+  },
+  "snapshots": [
+    {
+      "id": "S1",
+      "manifest": {
+        "documents": [
+          {
+            "id": "D1",
+            "rev": "a",
+            "state": "parsed"
+          },
+          {
+            "id": "D2",
+            "rev": "a",
+            "state": "parsed"
+          },
+          {
+            "id": "D3",
+            "rev": "a",
+            "state": "unparsed"
+          },
+          {
+            "id": "D4",
+            "rev": "a",
+            "state": "parsed"
+          },
+          {
+            "id": "D5",
+            "rev": "a",
+            "state": "parsed"
+          }
+        ],
+        "units": [
+          {
+            "ref": "U1",
+            "doc": "D1",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "ref": "U2",
+            "doc": "D1",
+            "rev": "a",
+            "weight": 3
+          },
+          {
+            "ref": "U5",
+            "doc": "D1",
+            "rev": "a",
+            "weight": 1
+          },
+          {
+            "ref": "U3a",
+            "doc": "D2",
+            "rev": "a",
+            "weight": 5
+          },
+          {
+            "ref": "U6",
+            "doc": "D4",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "ref": "U7",
+            "doc": "D4",
+            "rev": "a",
+            "weight": 5
+          },
+          {
+            "ref": "U8",
+            "doc": "D4",
+            "rev": "a",
+            "weight": 1
+          },
+          {
+            "ref": "U9",
+            "doc": "D5",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "ref": "U10",
+            "doc": "D5",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "ref": "U11",
+            "doc": "D5",
+            "rev": "a",
+            "weight": 1
+          }
+        ],
+        "questions": [
+          {
+            "id": "K1",
+            "subject": "F1",
+            "objective": "assignment-v1",
+            "requires": [
+              "U1"
+            ],
+            "blocked_by": [],
+            "weight": 2
+          },
+          {
+            "id": "K2",
+            "subject": "F1",
+            "objective": "control-v1",
+            "requires": [
+              "U2",
+              "U3a"
+            ],
+            "blocked_by": [],
+            "weight": 6
+          },
+          {
+            "id": "K3",
+            "subject": "F2",
+            "objective": "liability-v1",
+            "requires": [],
+            "blocked_by": [
+              "D3"
+            ],
+            "weight": 2
+          },
+          {
+            "id": "K4",
+            "subject": "F3",
+            "objective": "assignment-v1",
+            "requires": [
+              "U6"
+            ],
+            "blocked_by": [],
+            "weight": 2
+          },
+          {
+            "id": "K5",
+            "subject": "F3",
+            "objective": "liability-v1",
+            "requires": [
+              "U7"
+            ],
+            "blocked_by": [],
+            "weight": 5
+          },
+          {
+            "id": "K6",
+            "subject": "F1",
+            "objective": "governing-law-v1",
+            "requires": [
+              "U5"
+            ],
+            "blocked_by": [],
+            "weight": 1
+          },
+          {
+            "id": "K7",
+            "subject": "F3",
+            "objective": "termination-v1",
+            "requires": [
+              "U8"
+            ],
+            "blocked_by": [],
+            "weight": 1
+          },
+          {
+            "id": "K8",
+            "subject": "F3",
+            "objective": "breach-notification-v1",
+            "requires": [
+              "U9",
+              "U10",
+              "U11"
+            ],
+            "blocked_by": [],
+            "weight": 4
+          }
+        ]
+      },
+      "texts": {
+        "U1": "Assignment. Neither party may assign this Agreement, in whole or in part, without the prior written consent of the other party.",
+        "U2": "Change of control. The Customer shall give the Supplier written notice within thirty days after any change of control of the Customer.",
+        "U5": "Governing law. This Agreement and any dispute arising from it are governed by the laws of England and Wales.",
+        "U3a": "Amendment No. 1. With effect from the amendment date the annual fees in Schedule 2 increase by three percent. All other terms remain unchanged.",
+        "U6": "Successors. Any transfer of the benefit or burden of this Agreement to a successor entity requires the prior written approval of the Supplier, not to be unreasonably withheld.",
+        "U7": "Limitation of liability. Each party's aggregate liability under this Agreement in any contract year is limited to the fees paid or payable in that year. This limit applies to claims in contract, tort, negligence, breach of statutory duty or otherwise, and to the indemnities in clause 14, save as set out in the remainder of this clause. The limit does not reduce either party's obligation to pay undisputed fees when due. However, the Customer's liability for losses arising from a breach of clause 9 (Data Security) is unlimited.",
+        "U8": "Termination for convenience. Nothing in this Agreement limits either party's right to terminate it for convenience on ninety days' written notice, a mutual right both parties accept as balanced.",
+        "U9": "Services. The Supplier will host and process Customer Data solely to provide the hosted services described in Schedule 1.",
+        "U10": "Security. The Supplier will maintain appropriate technical and organisational measures to protect Customer Data against unauthorised access, loss or alteration.",
+        "U11": "Sub-processors. The Supplier may engage the sub-processors listed in Schedule 3, provided it remains responsible for their performance."
+      }
+    },
+    {
+      "id": "S2",
+      "manifest": {
+        "documents": [
+          {
+            "id": "D1",
+            "rev": "a",
+            "state": "parsed"
+          },
+          {
+            "id": "D2",
+            "rev": "b",
+            "state": "parsed"
+          },
+          {
+            "id": "D3",
+            "rev": "a",
+            "state": "unparsed"
+          },
+          {
+            "id": "D4",
+            "rev": "a",
+            "state": "parsed"
+          },
+          {
+            "id": "D5",
+            "rev": "a",
+            "state": "parsed"
+          }
+        ],
+        "units": [
+          {
+            "ref": "U1",
+            "doc": "D1",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "ref": "U2",
+            "doc": "D1",
+            "rev": "a",
+            "weight": 3
+          },
+          {
+            "ref": "U5",
+            "doc": "D1",
+            "rev": "a",
+            "weight": 1
+          },
+          {
+            "ref": "U3b",
+            "doc": "D2",
+            "rev": "b",
+            "weight": 5
+          },
+          {
+            "ref": "U6",
+            "doc": "D4",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "ref": "U7",
+            "doc": "D4",
+            "rev": "a",
+            "weight": 5
+          },
+          {
+            "ref": "U8",
+            "doc": "D4",
+            "rev": "a",
+            "weight": 1
+          },
+          {
+            "ref": "U9",
+            "doc": "D5",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "ref": "U10",
+            "doc": "D5",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "ref": "U11",
+            "doc": "D5",
+            "rev": "a",
+            "weight": 1
+          }
+        ],
+        "questions": [
+          {
+            "id": "K1",
+            "subject": "F1",
+            "objective": "assignment-v1",
+            "requires": [
+              "U1"
+            ],
+            "blocked_by": [],
+            "weight": 2
+          },
+          {
+            "id": "K2",
+            "subject": "F1",
+            "objective": "control-v1",
+            "requires": [
+              "U2",
+              "U3b"
+            ],
+            "blocked_by": [],
+            "weight": 6
+          },
+          {
+            "id": "K3",
+            "subject": "F2",
+            "objective": "liability-v1",
+            "requires": [],
+            "blocked_by": [
+              "D3"
+            ],
+            "weight": 2
+          },
+          {
+            "id": "K4",
+            "subject": "F3",
+            "objective": "assignment-v1",
+            "requires": [
+              "U6"
+            ],
+            "blocked_by": [],
+            "weight": 2
+          },
+          {
+            "id": "K5",
+            "subject": "F3",
+            "objective": "liability-v1",
+            "requires": [
+              "U7"
+            ],
+            "blocked_by": [],
+            "weight": 5
+          },
+          {
+            "id": "K6",
+            "subject": "F1",
+            "objective": "governing-law-v1",
+            "requires": [
+              "U5"
+            ],
+            "blocked_by": [],
+            "weight": 1
+          },
+          {
+            "id": "K7",
+            "subject": "F3",
+            "objective": "termination-v1",
+            "requires": [
+              "U8"
+            ],
+            "blocked_by": [],
+            "weight": 1
+          },
+          {
+            "id": "K8",
+            "subject": "F3",
+            "objective": "breach-notification-v1",
+            "requires": [
+              "U9",
+              "U10",
+              "U11"
+            ],
+            "blocked_by": [],
+            "weight": 4
+          }
+        ]
+      },
+      "texts": {
+        "U3b": "Amendment No. 1 (restated). With effect from the amendment date the annual fees in Schedule 2 increase by three percent. If the Customer undergoes a change of control, the Supplier may terminate this Agreement on sixty days' notice."
+      }
+    }
+  ]
+}

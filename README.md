@@ -12,7 +12,7 @@ Gate A (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
 - [x] 02 Pure Python transitions, exact counters, ranked gaps
 - [x] 03 SQLite event store, atomic receipts, replay
 - [x] 04 Direct API, decorators, local report
-- [x] 05 Amendment case from a clean wheel, offline (the baseline evaluation is not built yet)
+- [x] 05 Amendment case and baseline evaluation from a clean wheel, offline
 
 ## Use
 
@@ -69,6 +69,14 @@ uv run python examples/amendment_review.py
 ```
 
 The worked amendment case from the specification, run through a toy host in controlled mode. It prints the report after the amendment and at the end, and checks the result against `fixtures/expected.json`.
+
+## Baseline evaluation
+
+```bash
+uv run python -m evaluation.run_baseline
+```
+
+Scores two scripted reviewers on a synthetic portfolio with planted issues (`evaluation/corpus/portfolio-v1`): an ordinary retrieval-augmented pass and one that follows Lacunary's next action. Both use the same keyword "model", so the difference comes only from what reached it. The answer key is a separate file that reviewers never receive. Every miss is traced to a cause in the ledger: blocked, wrongly excluded, stale, unobserved, partial, or delivered but missed. The set is tiny and constructed to exercise each case; its figures describe the set, not any live matter.
 
 ## Develop
 

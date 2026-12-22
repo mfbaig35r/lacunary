@@ -34,6 +34,7 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 log = logging.getLogger("lacunary")
+log.addHandler(logging.NullHandler())  # the host decides where capture warnings go
 
 SQLITE = "sqlite:///"
 
@@ -239,12 +240,12 @@ class Review:
 
     def _problem(self, exc: Exception) -> str:
         if isinstance(exc, Rejected):
-            code = str(exc.code)
+            code, detail = str(exc.code), exc.detail
             self._count(rejected=1)
         else:
-            code = type(exc).__name__
+            code, detail = type(exc).__name__, str(exc)
             self._count(failed=1)
-        self._signal(code, str(exc))
+        self._signal(code, detail)
         return code
 
     def _count(self, **deltas: int) -> None:

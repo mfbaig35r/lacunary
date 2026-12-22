@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# T02: build the wheel, install it into a fresh environment without any package index and run the
-# worked example from outside the source tree. HTTP proxies point at a closed port so an attempted
+# T02: build the wheel, install it into a fresh environment without any package index, then run the
+# worked example and the baseline evaluation against the installed package. HTTP proxies point at a closed port so an attempted
 # download fails loudly. This shows the base package installs and runs offline; it is not a network
 # sandbox.
 set -euo pipefail
@@ -22,3 +22,8 @@ assert "site-packages" in lacunary.__file__, lacunary.__file__
 print(f"installed lacunary {lacunary.__version__} from {lacunary.__file__}")
 PY
 "${offline[@]}" "$work/venv/bin/python" "$root/examples/amendment_review.py" "$work/review.db" >/dev/null
+
+# The evaluation package sits beside src/, so running from the root imports lacunary from the wheel.
+cd "$root"
+"${offline[@]}" "$work/venv/bin/python" -c "import lacunary, sys; sys.exit('site-packages' not in lacunary.__file__)"
+"${offline[@]}" "$work/venv/bin/python" -m evaluation.run_baseline --out "$work/baseline.json" >/dev/null
