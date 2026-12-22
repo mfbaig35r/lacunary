@@ -62,6 +62,7 @@ In the default `observe` mode a capture problem never changes host behavior: it 
 | `contracts/`, `fixtures/` | The portable contract and worked case. Not used by the runtime. |
 | `checks/verify.py` | The handoff's independent reference checker, kept unmodified as a test oracle. |
 | `docs/spec/` | Specification, requirement and test CSVs, original handoff notes. |
+| `docs/decisions/` | Decision records: what was chosen where the spec is silent or strict, and why. |
 
 ## Try it
 
