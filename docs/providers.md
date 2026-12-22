@@ -8,14 +8,19 @@ A collection provider enumerates what is under review in stable pages, so a larg
 
 ```python
 from lacunary.application.staging import (
-    CollectionDescription, CollectionProvider, InventoryPage, stage,
+    CollectionDescription,
+    CollectionProvider,
+    InventoryPage,
+    stage,
 )
+
 
 class MyCollection:
     def describe(self) -> CollectionDescription: ...
     def list_page(self, watermark: str, cursor: str | None, limit: int) -> InventoryPage: ...
 
-manifest = stage(MyCollection(), page_size=500)   # verified, or StagingError
+
+manifest = stage(MyCollection(), page_size=500)  # verified, or StagingError
 run.publish(manifest, snapshot="S7")
 ```
 
@@ -62,6 +67,7 @@ A plugin is an installed package that exposes an entry point in the `lacunary.pl
 
 ```python
 from lacunary.application.plugins import PluginInfo
+
 
 class HouseRanker:
     lacunary_plugin = PluginInfo("house-ranker", "1.2.0", frozenset({"Ranker"}))

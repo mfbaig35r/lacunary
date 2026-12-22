@@ -32,10 +32,11 @@ def test_phases_are_exclusive_and_free_when_idle() -> None:
     with recorder.recording(), phase("commit"):
         time.sleep(0.01)
         with phase("serialization"):
-            time.sleep(0.02)
+            time.sleep(0.1)
     seconds = recorder.snapshot()
-    assert 0.02 <= seconds["serialization"] < 0.03
-    assert 0.01 <= seconds["commit"] < 0.02  # the nested phase is not counted twice
+    assert seconds["serialization"] >= 0.1
+    # Counted twice, commit would hold at least 0.11 s; the margin absorbs a busy machine.
+    assert 0.01 <= seconds["commit"] < 0.08
 
 
 @settings(max_examples=60, deadline=None)
