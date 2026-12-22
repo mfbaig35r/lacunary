@@ -15,9 +15,11 @@ import pytest
 
 import lacunary as ly
 from lacunary.domain import (
+    DERIVED,
     AssessmentRecorded,
     CallEnded,
     CallStarted,
+    DependencyChanged,
     ErrorCode,
     Rejected,
     RunEnded,
@@ -53,7 +55,7 @@ def counter_ids() -> Callable[[str], str]:
     return ids
 
 
-MARKERS = (CallStarted, CallEnded, RunStarted, RunEnded)
+MARKERS = (CallStarted, CallEnded, RunStarted, RunEnded, *DERIVED)
 
 
 def _without_session_context(facts: list[Any]) -> list[Any]:
@@ -125,7 +127,12 @@ def test_decorated_pipeline_records_exactly_the_fixture(review: ly.Review) -> No
 
     asyncio.run(run_review())
     assert _without_session_context(review.ledger.facts(SCOPE)) == _fixture()
-    assert review.health == ly.Health(accepted=len(review.ledger.facts(SCOPE)))
+    [changed] = [f for f in review.ledger.facts(SCOPE) if isinstance(f, DERIVED)]
+    assert isinstance(changed, DependencyChanged)
+    assert (changed.cause, changed.question, changed.prior) == ("E7", "K2", "A2")
+    assert (changed.removed_units, changed.added_units) == (("U3a",), ("U3b",))
+    recorded = [f for f in review.ledger.facts(SCOPE) if not isinstance(f, DERIVED)]
+    assert review.health == ly.Health(accepted=len(recorded))  # derived facts are not observations
 
 
 def test_direct_calls_record_the_same_facts_as_decorators(review: ly.Review) -> None:

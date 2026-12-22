@@ -41,6 +41,8 @@ class ErrorCode(StrEnum):
     STALE_CURSOR = "STALE_CURSOR"
     MISSING_INPUT = "MISSING_INPUT"
     UNKNOWN_RUN = "UNKNOWN_RUN"
+    DERIVED_FACT = "DERIVED_FACT"  # a client submitted a fact only the ledger may write
+    DERIVED_MISMATCH = "DERIVED_MISMATCH"  # a derived fact the engine does not derive
     UNKNOWN_CALL = "UNKNOWN_CALL"
     IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT"
     UNAVAILABLE_POSITION = "UNAVAILABLE_POSITION"
@@ -96,6 +98,8 @@ CATEGORIES: dict[ErrorCode, ErrorCategory] = {
     ErrorCode.STALE_CURSOR: ErrorCategory.STATE,
     ErrorCode.MISSING_INPUT: ErrorCategory.REFERENCE,
     ErrorCode.UNKNOWN_RUN: ErrorCategory.REFERENCE,
+    ErrorCode.DERIVED_FACT: ErrorCategory.INPUT,
+    ErrorCode.DERIVED_MISMATCH: ErrorCategory.STREAM,
 }
 
 

@@ -4,7 +4,7 @@ Read this first. Updated 2026-12-22, at the end of gate B.
 
 ## Where things stand
 
-Gate A (the executable local slice) and gate B (the embeddable SDK) are implemented. Of gate B's 42 requirements, 38 are done and 4 are partial, with the reasons below; gate A stands at 47 done and 2 partial. The local gate (`scripts/gate.sh`) passes on every commit: lint, formatting, strict typing, import layers, 421 tests on Python 3.11 and 3.15, the handoff's reference checker, an offline install of the wheel running the worked example, baseline evaluation and `lacunary doctor`, the three release mutation checks, and a tiny-profile benchmark saved with the gate logs.
+Gate A (the executable local slice) and gate B (the embeddable SDK) are implemented. Of gate B's 42 requirements, 38 are done and 4 are partial, with the reasons below; gate A stands at 47 done and 2 partial. The local gate (`scripts/gate.sh`) passes on every commit: lint, formatting, strict typing, import layers, 429 tests on Python 3.11 and 3.15, the handoff's reference checker, an offline install of the wheel running the worked example, baseline evaluation and `lacunary doctor`, the three release mutation checks, and a tiny-profile benchmark saved with the gate logs.
 
 The first measured baseline is in `docs/performance.md`. It found that every commit rebuilt the whole ranked projection; that is fixed, and the remaining bottlenecks are listed there.
 
@@ -15,7 +15,7 @@ Nothing has been pushed anywhere. There is no remote.
 - **A license.** None is chosen. BLD-02 requires one before public distribution.
 - **Publishing.** The name `lacunary` was unregistered on PyPI on 2026-12-22. Register it before anyone else does, if you intend to publish.
 - **A security contact.** `SECURITY.md` points to the repository owner until a dedicated address exists.
-- **Provisional decisions** (`docs/decisions/`): 0001 exact citation sets, 0002 evidence from earlier deliveries, 0008 status meanings, 0009 evaluation matching, 0010 manifest completeness default, 0013 dependency invalidation, 0014 degradation markers and trusted identity, 0017 to 0024 (all of gate B). The ones most worth your eye: 0018 (hitting the impact bound reopens everything instead of blocking), 0021 (observe mode now writes about three facts per call), 0023 (false positive rate kept as the spec defines it, abstentions beside it) and 0024 (commits store the projection position, not the projection).
+- **Provisional decisions** (`docs/decisions/`): 0001 exact citation sets, 0002 evidence from earlier deliveries, 0008 status meanings, 0009 evaluation matching, 0010 manifest completeness default, 0013 dependency invalidation, 0014 degradation markers and trusted identity, 0017 to 0025 (all of gate B). The ones most worth your eye: 0018 (hitting the impact bound reopens everything instead of blocking), 0021 (observe mode now writes about three facts per call), 0023 (false positive rate kept as the spec defines it, abstentions beside it) 0024 (commits store the projection position, not the projection) and 0025 (supersession and dependency changes are derived facts that take stream positions).
 - **The spec's own advice**, which I agree with: stop after gate B and instrument one real host before committing to the shared service (gate C).
 
 ## Gate B by requirement
@@ -49,6 +49,7 @@ Nothing has been pushed anywhere. There is no remote.
 | DB-02 | Done | SQLite indexes by scope and sequence; engine indexes for current answers, reverse dependencies and latest delivery; deltas | Status and gap order are engine indexes, not database indexes. |
 | TXN-03 | Done | call and run markers; host marker file; capture health unknown until reconciled | |
 | RPL-02 | Done | `lacunary-jcs/1` | |
+| Catalog row B | Done | `assessment.superseded` and `dependency.changed` as ledger-derived facts (0025); `tests/test_derived.py` | Not a numbered requirement: the fact catalog's gate B row. |
 | RPL-03 | Done | append-only triggers; reports state the local limit | Signed head anchoring is for shared deployments (gate C). |
 | GAP-04 | Done | gap pages and signed cursors | |
 | GAP-05 | Done | `WeightedRanker` with explained scores | |
@@ -117,7 +118,7 @@ Nothing has been pushed anywhere. There is no remote.
 | TST-01 | Verification matrix | Done | gate; mutation release checks; saved counterexamples in `tests/regressions/` | Hypothesis shrinks the generated streams only partly. |
 | RUS-01 | Boundary for a future Rust engine | Done | `apply_batch(state, facts, policy)`; `snapshot`/`restore` |  |
 | BLD-01 | Implementation sequence | Done | domain, engine, application, stores, sdk, adapters (+ providers, evaluation, contracts); import-linter |  |
-| DECIS-01 | Decisions before deployment | Done | `docs/decisions/` (24 records) |  |
+| DECIS-01 | Decisions before deployment | Done | `docs/decisions/` (25 records) |  |
 
 ## Next
 

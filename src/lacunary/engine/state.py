@@ -78,6 +78,10 @@ class ReviewState:
     open_runs: dict[str, RunStarted] = field(default_factory=dict)  # runs without an end marker
     restricted: bool = False
     """True for a view computed over an authorized subset. Never persist or checkpoint one."""
+    consequences: dict[str, Fact] = field(default_factory=dict, compare=False)
+    """Derived facts the engine expects to see recorded, by event ID. The ledger records them in
+    the same command as their cause, so none are outstanding between commands and checkpoints
+    leave them out. Streams written before derived facts existed never record theirs."""
 
     def copy(self) -> ReviewState:
         return ReviewState(
@@ -115,4 +119,5 @@ class ReviewState:
             stale_inventory=self.stale_inventory,
             open_runs=dict(self.open_runs),
             restricted=self.restricted,
+            consequences=dict(self.consequences),
         )

@@ -248,6 +248,46 @@ class RunEnded(Fact):
     pending: int = 0  # controlled calls the run left without an outcome
 
 
+class SupersessionOutcome(StrEnum):
+    SUPERSEDED = "superseded"  # the new answer named the old one in `supersedes`
+    REPLACED = "replaced"  # an equivalent answer took its place; dependents carried over
+    CONFLICT = "conflict"  # a disagreeing answer arrived; neither is current until adjudicated
+    ADJUDICATED = "adjudicated"  # a reviewer chose another of the competing answers
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AssessmentSuperseded(Fact):
+    """Derived: an answer stopped being current because another answer arrived or was chosen.
+    The ledger writes it in the same command as its cause; clients never submit one, and replay
+    checks it against what the engine derives from the cause."""
+
+    cause: str  # event ID of the fact that caused it
+    question: str
+    prior: str  # the assessment that stopped being current
+    by: str  # the assessment that replaced it, or joined it in conflict
+    outcome: SupersessionOutcome
+    path: tuple[str, ...]  # the explanation chain
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DependencyChanged(Fact):
+    """Derived: an answer lost credit because something it depended on changed. One per reopened
+    answer, written by the ledger in the same command as its cause and checked on replay."""
+
+    cause: str
+    question: str
+    prior: str  # the assessment that was current
+    codes: tuple[str, ...]  # ReopenCode values
+    path: tuple[str, ...]  # from the original change to this question, one step per entry
+    from_snapshot: str | None
+    to_snapshot: str
+    removed_units: tuple[str, ...] = ()
+    added_units: tuple[str, ...] = ()
+
+
+DERIVED = (AssessmentSuperseded, DependencyChanged)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class InventoryRefreshFailed(Fact):
     """An inventory refresh did not complete (INV-04). The previous snapshot stays active and is

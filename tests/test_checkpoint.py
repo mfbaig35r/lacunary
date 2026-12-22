@@ -26,7 +26,7 @@ from lacunary.engine import (
 )
 from lacunary.stores import InsecureStore, OwnerMismatch, SqliteStore
 from tests import test_dependencies, test_inventory
-from tests.support import EVENTS, EXPECTED, Event, decode, run
+from tests.support import EVENTS, EXPECTED, Event, carried, decode, run
 from tests.test_properties import streams
 
 SCOPE = Scope("demo", "synthetic", "portfolio")
@@ -105,13 +105,14 @@ def _load(db: Path, policy: Policy = DEFAULT_POLICY) -> tuple[SqliteStore, Ledge
 def test_t19_cold_start_from_a_checkpoint_matches_full_replay(tmp_path: Path) -> None:
     db = tmp_path / "review.db"
     store, ledger = _load(db)
-    assert ledger.checkpoint(SCOPE) == 9
+    head = ledger.checkpoint(SCOPE)
+    assert head == len(EVENTS) + 1  # the amendment's dependency.changed
     store.close()
     store = SqliteStore(db)
     reopened = Ledger(store)
-    assert project(reopened.state(SCOPE)) == EXPECTED[-1]
-    assert reopened.restored_from[SCOPE] == "checkpoint at 9"
-    assert reopened.state(SCOPE) == reopened.state(SCOPE, as_of=9)
+    assert carried(reopened.state(SCOPE)) == EXPECTED[-1]
+    assert reopened.restored_from[SCOPE] == f"checkpoint at {head}"
+    assert reopened.state(SCOPE) == reopened.state(SCOPE, as_of=head)
     store.close()
 
 
@@ -127,7 +128,7 @@ def test_checkpoint_plus_tail_and_small_batches(tmp_path: Path) -> None:
     store.close()
     store = SqliteStore(db)
     reopened = Ledger(store, policy=Policy(max_batch=2))
-    assert project(reopened.state(SCOPE)) == EXPECTED[-1]
+    assert carried(reopened.state(SCOPE)) == EXPECTED[-1]
     assert reopened.restored_from[SCOPE] == "checkpoint at 5"
     store.close()
 
@@ -150,8 +151,10 @@ def test_untrustworthy_checkpoint_falls_back_to_replay(
         raw.execute(sql)
     store = SqliteStore(db)
     reopened = Ledger(store)
-    assert project(reopened.state(SCOPE)) == EXPECTED[-1]
-    assert reopened.restored_from[SCOPE].startswith("full replay; checkpoint at 9 refused")
+    assert carried(reopened.state(SCOPE)) == EXPECTED[-1]
+    assert reopened.restored_from[SCOPE].startswith(
+        f"full replay; checkpoint at {len(EVENTS) + 1} refused"
+    )
     assert reason in reopened.restored_from[SCOPE]
     store.close()
 

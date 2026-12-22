@@ -8,11 +8,12 @@ before decoding; `decode_event` assumes a schema-valid mapping.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from lacunary.application.projection import projection
-from lacunary.domain import Fact
+from lacunary.domain import DERIVED, Fact
 from lacunary.domain.codec import INTERCHANGE_VERSION, decode_fact, encode_fact
 from lacunary.engine import ReviewState
 
@@ -40,6 +41,15 @@ def decode_event(event: Mapping[str, Any]) -> Fact:
 
 def encode_event(fact: Fact) -> dict[str, Any]:
     return {"schema_version": SCHEMA_VERSION, **encode_fact(fact)}
+
+
+def export_events(facts: Iterable[Fact]) -> list[dict[str, Any]]:
+    """A ledger's facts in the interchange format. Derived facts (`assessment.superseded`,
+    `dependency.changed`) are consequences any replay re-derives, so they are left out and the
+    remaining facts are numbered in order: a ledger that carried the worked case exports exactly
+    the worked case."""
+    kept = [f for f in facts if not isinstance(f, DERIVED)]
+    return [encode_event(replace(f, seq=n)) for n, f in enumerate(kept, start=1)]
 
 
 def project(state: ReviewState) -> dict[str, Any]:

@@ -46,6 +46,7 @@ Opening a store migrates its schema forward in one transaction per step; there i
 | Storage schema 1 to 5 | Applied automatically on open: append-only triggers, per-family versions, trace columns. |
 | Integrity profile `lacunary-jcs/1` (RFC 8785) | New streams only. Streams written under `lacunary-local/1` keep it and still verify. |
 | Stored projection becomes a position (decision 0024) | A stream last written before this change keeps its full projection, which still verifies; its next commit replaces it with the position. |
+| Derived facts (decision 0025) | Streams written before them have none and still verify; new commands record them, so positions after a superseding or reopening command include them. |
 | Event families | Replay translates known older versions and stops, naming the last understood position, at a version it does not know. |
 
 A removed interface will be announced in the changelog at least one release before it goes.

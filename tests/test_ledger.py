@@ -13,13 +13,13 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from lacunary.adapters.interchange import encode_event, project
+from lacunary.adapters.interchange import export_events, project
 from lacunary.application import Ledger
 from lacunary.domain import ErrorCode, Fact, Rejected, Scope
 from lacunary.domain.codec import decode_fact, encode_fact
 from lacunary.engine import explain, summarize
 from lacunary.stores import Busy, SqliteStore, StreamWriter, UnsupportedSchema
-from tests.support import EVENTS, EXPECTED, VALIDATOR, Event, decode, oracle, run
+from tests.support import EVENTS, EXPECTED, VALIDATOR, Event, carried, decode, oracle, run
 from tests.test_properties import streams
 
 SCOPE = Scope("demo", "synthetic", "portfolio")
@@ -47,10 +47,13 @@ def _load(ledger: Ledger, events: list[Event] = EVENTS) -> None:
 
 
 def test_fixture_through_the_ledger_matches_every_prefix(ledger: Ledger) -> None:
+    derived = 0
     for end, event in enumerate(EVENTS, start=1):
         receipt = ledger.submit(SCOPE, f"cmd-{end}", [_unplaced(event)])
-        assert (receipt.head, receipt.accepted) == (end, (event["event_id"],))
-        assert project(ledger.state(SCOPE)) == EXPECTED[end - 1]
+        derived += len(receipt.derived)
+        assert (receipt.head, receipt.accepted) == (end + derived, (event["event_id"],))
+        assert carried(ledger.state(SCOPE)) == EXPECTED[end - 1]
+    assert derived == 1  # the amendment reopens K2
     assert ledger.verify(SCOPE).level == "local"
 
 
@@ -60,9 +63,10 @@ def test_restart_rebuilds_the_same_state(db: Path) -> None:
     first.close()
     store = SqliteStore(db)
     reopened = Ledger(store)
-    assert project(reopened.state(SCOPE)) == EXPECTED[-1]
-    assert store.head(SCOPE).projection == {"seq": len(EVENTS), "snapshot": "S2"}
-    assert reopened.verify(SCOPE).position == len(EVENTS)
+    assert carried(reopened.state(SCOPE)) == EXPECTED[-1]
+    head = len(EVENTS) + 1  # and one dependency.changed
+    assert store.head(SCOPE).projection == {"seq": head, "snapshot": "S2"}
+    assert reopened.verify(SCOPE).position == head
     store.close()
 
 
@@ -74,7 +78,7 @@ def test_t09_as_of_reads_history_after_the_amendment(ledger: Ledger) -> None:
     latest = explain(ledger.state(SCOPE), "K2").current
     assert latest is not None and {c.unit for c in latest.evidence} == {"U2", "U3b"}
     with pytest.raises(Rejected) as rejected:
-        ledger.state(SCOPE, as_of=10)
+        ledger.state(SCOPE, as_of=ledger.state(SCOPE).head + 1)
     assert rejected.value.code is ErrorCode.UNAVAILABLE_POSITION
 
 
@@ -85,7 +89,7 @@ def test_batch_sizes_commit_the_same_state(ledger: Ledger, sizes: list[int]) -> 
         batch = [_unplaced(e) for e in EVENTS[start : start + size]]
         ledger.submit(SCOPE, f"batch-{i}", batch)
         start += size
-    assert project(ledger.state(SCOPE)) == EXPECTED[-1]
+    assert carried(ledger.state(SCOPE)) == EXPECTED[-1]
     assert ledger.verify(SCOPE).level == "local"
 
 
@@ -162,7 +166,7 @@ def test_second_writer_on_the_same_file_catches_up(db: Path) -> None:
     a.submit(SCOPE, "a-3", [_unplaced(EVENTS[2])])
     receipt = b.submit(SCOPE, "b-4", [_unplaced(EVENTS[3])])
     assert receipt.head == 4
-    assert project(a.state(SCOPE)) == project(b.state(SCOPE)) == EXPECTED[3]
+    assert carried(a.state(SCOPE)) == carried(b.state(SCOPE)) == EXPECTED[3]
     store_a.close()
     store_b.close()
 
@@ -180,8 +184,8 @@ def test_scopes_with_identical_ids_stay_apart(ledger: Ledger) -> None:
     _load(ledger)
     for event in EVENTS[:3]:
         ledger.submit(other, f"cmd-{event['event_id']}", [replace(_unplaced(event), scope=other)])
-    assert project(ledger.state(SCOPE)) == EXPECTED[-1]
-    assert project(ledger.state(other)) == EXPECTED[2]
+    assert carried(ledger.state(SCOPE)) == EXPECTED[-1]
+    assert carried(ledger.state(other)) == EXPECTED[2]
     with pytest.raises(Rejected) as rejected:
         ledger.submit(SCOPE, "wrong", [replace(_unplaced(EVENTS[0]), scope=other)])
     assert rejected.value.code is ErrorCode.WRONG_SCOPE
@@ -189,7 +193,7 @@ def test_scopes_with_identical_ids_stay_apart(ledger: Ledger) -> None:
 
 def test_export_replays_in_the_reference_checker(ledger: Ledger) -> None:
     _load(ledger)
-    exported = [encode_event(f) for f in ledger.facts(SCOPE)]
+    exported = export_events(ledger.facts(SCOPE))
     assert all(VALIDATOR.is_valid(e) for e in exported)
     assert exported == EVENTS
     assert oracle().replay(exported) == EXPECTED
@@ -269,15 +273,17 @@ def test_ledger_agrees_with_the_pure_engine(events: list[Event], sizes: list[int
     outcome: Any
     try:
         for i, size in enumerate([*sizes, len(events)]):
-            batch = [decode(e) for e in events[start : start + size]]
+            # Let the ledger place facts: derived facts take positions of their own.
+            batch = [replace(decode(e), seq=0) for e in events[start : start + size]]
             if batch:
                 ledger.submit(scope, f"c{i}", batch)
             start += size
-        outcome = project(ledger.state(scope))
+        outcome = carried(ledger.state(scope))
     except Rejected as exc:
         outcome = exc.code
     assert outcome == expected
     if not isinstance(expected, ErrorCode):
         assert ledger.verify(scope).level == "local"
-        assert summarize(ledger.state(scope)) == summarize(run(events))
+        found, pure = summarize(ledger.state(scope)), summarize(run(events))
+        assert replace(found, seq=0, transition=None) == replace(pure, seq=0, transition=None)
     store.close()

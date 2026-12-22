@@ -24,13 +24,17 @@ def ledger() -> Iterator[Ledger]:
     store = SqliteStore(":memory:")
     ledger = Ledger(store)
     for event in EVENTS:
-        ledger.submit(SCOPE, event["event_id"], [decode(event)])
+        ledger.submit(SCOPE, event["event_id"], [replace(decode(event), seq=0)])
     yield ledger
     store.close()
 
 
 def _report(ledger: Ledger, seq: int) -> dict[str, Any]:
-    return build_report(ledger.state(SCOPE, as_of=seq), ledger.verify(SCOPE))
+    """The report after the command that carried fixture event `seq`, derived facts included."""
+    facts = ledger.facts(SCOPE)
+    positions = {f.event_id: f.seq for f in facts}
+    after = facts[-1].seq if seq == len(EVENTS) else positions[EVENTS[seq]["event_id"]] - 1
+    return build_report(ledger.state(SCOPE, as_of=after), ledger.verify(SCOPE))
 
 
 def test_final_report_numbers_and_blocker(ledger: Ledger) -> None:

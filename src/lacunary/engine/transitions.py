@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TypeVar
 
 from lacunary.domain import (
+    DERIVED,
     AdjudicationRecorded,
     AssessmentRecord,
     AssessmentRecorded,
+    AssessmentSuperseded,
     CallEnded,
     CallStarted,
     CaptureDegraded,
     CaptureReconciled,
     Completeness,
     DeliveryRecorded,
+    DependencyChanged,
     Disposition,
     ErrorCode,
     Fact,
@@ -32,6 +36,7 @@ from lacunary.domain import (
     RunEnded,
     RunStarted,
     SelectionRecorded,
+    SupersessionOutcome,
     Transition,
 )
 from lacunary.domain.model import (
@@ -69,13 +74,23 @@ class Applied:
     accepted: tuple[str, ...]
     deduplicated: tuple[str, ...]
     reopened: tuple[Reopen, ...]
+    derived: tuple[str, ...] = ()  # derived facts appended after the batch, in record mode
 
 
 def apply_batch(
-    state: ReviewState, facts: Iterable[Fact], policy: Policy = DEFAULT_POLICY
+    state: ReviewState,
+    facts: Iterable[Fact],
+    policy: Policy = DEFAULT_POLICY,
+    *,
+    record: bool = False,
 ) -> Applied:
     """Apply ordered facts atomically under a policy. Raises `Rejected` and leaves `state`
-    untouched if any fact is invalid. An exact retry of an accepted fact is skipped."""
+    untouched if any fact is invalid. An exact retry of an accepted fact is skipped.
+
+    Applying a fact can derive `assessment.superseded` and `dependency.changed` facts. With
+    `record`, as when committing a command, the batch may not contain derived facts: the engine
+    appends the ones it derives after the batch, in order, at the next positions. Without it, as
+    when replaying a log, derived facts are accepted only if they match what was derived."""
     facts = list(facts)
     if len(facts) > policy.max_batch:
         raise Rejected(
@@ -85,17 +100,32 @@ def apply_batch(
     accepted: list[str] = []
     deduplicated: list[str] = []
     reopened: list[Reopen] = []
-    for fact in facts:
-        if _admit(nxt, fact):
-            reopened.extend(_apply(nxt, fact, policy))
-            kind = _KINDS[type(fact)]
+
+    def step(fact: Fact) -> bool:
+        if not _admit(nxt, fact):
+            return False
+        reopens = _apply(nxt, fact, policy)
+        reopened.extend(reopens)
+        for reopen in reopens:
+            _dependency_changed(nxt, fact, reopen)
+        kind = _KINDS.get(type(fact))
+        if kind is not None:  # derived facts are consequences, not activity
             nxt.activity[kind] = nxt.activity.get(kind, 0) + 1
-            nxt.seen[fact.event_id] = fact
-            nxt.head = fact.seq
-            accepted.append(fact.event_id)
-        else:
-            deduplicated.append(fact.event_id)
-    return Applied(nxt, tuple(accepted), tuple(deduplicated), tuple(reopened))
+        nxt.seen[fact.event_id] = fact
+        nxt.head = fact.seq
+        return True
+
+    for fact in facts:
+        if record and isinstance(fact, DERIVED):
+            raise Rejected(ErrorCode.DERIVED_FACT, fact.event_id, "only the ledger records it")
+        (accepted if step(fact) else deduplicated).append(fact.event_id)
+    derived: list[str] = []
+    if record:
+        pending = [f for key, f in nxt.consequences.items() if key not in state.consequences]
+        for consequence in pending:
+            step(replace(consequence, seq=nxt.head + 1))
+            derived.append(consequence.event_id)
+    return Applied(nxt, tuple(accepted), tuple(deduplicated), tuple(reopened), tuple(derived))
 
 
 def _admit(state: ReviewState, fact: Fact) -> bool:
@@ -112,7 +142,9 @@ def _admit(state: ReviewState, fact: Fact) -> bool:
     _require(fact.seq == state.head + 1, ErrorCode.SEQUENCE, fact, f"expected seq {state.head + 1}")
     if isinstance(
         fact,
-        CallStarted
+        AssessmentSuperseded
+        | DependencyChanged
+        | CallStarted
         | CallEnded
         | CaptureDegraded
         | CaptureReconciled
@@ -160,6 +192,14 @@ def _apply(state: ReviewState, fact: Fact, policy: Policy) -> list[Reopen]:
             return _publish(state, fact, manifest, policy)
         case AdjudicationRecorded():
             _adjudicate(state, fact)
+        case AssessmentSuperseded() | DependencyChanged():
+            expected = state.consequences.pop(fact.event_id, None)
+            _require(
+                expected == replace(fact, seq=0),
+                ErrorCode.DERIVED_MISMATCH,
+                fact,
+                f"{fact.event_id} is not what the engine derived from {fact.cause}",
+            )
         case RetrievalRecorded():
             _retrieve(state, fact)
         case SelectionRecorded():
@@ -587,15 +627,19 @@ def _settle(
     if fact.supersedes == current:
         state.current[key] = new
         step = f"{key} re-answered: {current} superseded by {new}"
+        _superseded(state, fact, key, current, new, SupersessionOutcome.SUPERSEDED, (step,))
         return _spread(state, [(current, (step,))], fact, policy)
     if equivalent(state.assessments[current], fact):
         state.current[key] = new  # agreement: dependents carry over to the newer answer
+        step = f"{key} re-answered in agreement: {current} replaced by {new}"
+        _superseded(state, fact, key, current, new, SupersessionOutcome.REPLACED, (step,))
         moved = state.downstream.pop(current, frozenset())
         state.downstream[new] = state.downstream.get(new, frozenset()) | moved
         return []
     del state.current[key]
     state.conflicts[key] = (current, new)
     step = f"{key} has competing answers {current} and {new}"
+    _superseded(state, fact, key, current, new, SupersessionOutcome.CONFLICT, (step,))
     return _spread(state, [(current, (step,))], fact, policy)
 
 
@@ -622,6 +666,72 @@ def _adjudicate(state: ReviewState, fact: AdjudicationRecorded) -> None:
     del state.conflicts[fact.question]
     state.current[fact.question] = fact.chosen
     state.adjudications[fact.question] = fact
+    step = f"{fact.question} adjudicated: {fact.chosen} chosen"
+    for prior in competing:
+        if prior != fact.chosen:
+            _superseded(
+                state,
+                fact,
+                fact.question,
+                prior,
+                fact.chosen,
+                SupersessionOutcome.ADJUDICATED,
+                (step,),
+            )
+
+
+def _derived_id(cause: str, kind: str, subject: str) -> str:
+    """A derived fact's ID: deterministic from its cause, so replay derives the same one."""
+    digest = hashlib.sha256(f"{cause}\x1f{kind}\x1f{subject}".encode()).hexdigest()
+    return f"d-{digest[:40]}"
+
+
+def _superseded(
+    state: ReviewState,
+    fact: Fact,
+    question: str,
+    prior: str,
+    by: str,
+    outcome: SupersessionOutcome,
+    path: tuple[str, ...],
+) -> None:
+    event_id = _derived_id(fact.event_id, "superseded", prior)
+    state.consequences[event_id] = AssessmentSuperseded(
+        event_id=event_id,
+        scope=fact.scope,
+        snapshot=state.snapshot or UNBOUND,
+        cause=fact.event_id,
+        question=question,
+        prior=prior,
+        by=by,
+        outcome=outcome,
+        path=path,
+    )
+
+
+def _dependency_changed(state: ReviewState, fact: Fact, reopen: Reopen) -> None:
+    """One derived fact per reopened answer. If a cause reopens a question twice, the last
+    reopening, which is the one the state keeps, is recorded."""
+    event_id = _derived_id(fact.event_id, "reopened", reopen.question)
+    codes = tuple(str(code) for code in reopen.codes)
+    path = reopen.path or (  # a direct change: the chain is the cause and the reopening
+        f"{fact.event_id} moved {reopen.from_snapshot or 'nothing'} to {reopen.to_snapshot}",
+        f"{reopen.question} reopened: {', '.join(codes)}",
+    )
+    state.consequences[event_id] = DependencyChanged(
+        event_id=event_id,
+        scope=fact.scope,
+        snapshot=state.snapshot or UNBOUND,
+        cause=fact.event_id,
+        question=reopen.question,
+        prior=reopen.prior_assessment,
+        codes=codes,
+        path=path,
+        from_snapshot=reopen.from_snapshot,
+        to_snapshot=reopen.to_snapshot,
+        removed_units=reopen.removed_units,
+        added_units=reopen.added_units,
+    )
 
 
 def _cover(

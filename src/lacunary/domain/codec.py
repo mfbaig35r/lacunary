@@ -15,6 +15,7 @@ from lacunary.domain.facts import (
     Absence,
     AdjudicationRecorded,
     AssessmentRecorded,
+    AssessmentSuperseded,
     CallEnded,
     CallStarted,
     CallStatus,
@@ -22,6 +23,7 @@ from lacunary.domain.facts import (
     CaptureReconciled,
     Citation,
     DeliveryRecorded,
+    DependencyChanged,
     Disposition,
     Fact,
     InventoryRefreshFailed,
@@ -33,6 +35,7 @@ from lacunary.domain.facts import (
     RunEnded,
     RunStarted,
     SelectionRecorded,
+    SupersessionOutcome,
 )
 from lacunary.domain.model import (
     Applicability,
@@ -164,6 +167,28 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
                 config_digest=payload["config_digest"],
                 versions_digest=payload["versions_digest"],
             )
+        case "assessment.superseded":
+            return AssessmentSuperseded(
+                **header,
+                cause=payload["cause"],
+                question=payload["question"],
+                prior=payload["prior"],
+                by=payload["by"],
+                outcome=SupersessionOutcome(payload["outcome"]),
+                path=tuple(payload["path"]),
+            )
+        case "dependency.changed":
+            return DependencyChanged(
+                **header,
+                cause=payload["cause"],
+                question=payload["question"],
+                prior=payload["prior"],
+                codes=tuple(payload["codes"]),
+                path=tuple(payload["path"]),
+                from_snapshot=payload.get("from_snapshot"),
+                to_snapshot=payload["to_snapshot"],
+                **_optional_in(payload, ("removed_units", "added_units")),
+            )
         case "run.ended":
             return RunEnded(
                 **header,
@@ -253,6 +278,27 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
                 "config_digest": fact.config_digest,
                 "versions_digest": fact.versions_digest,
             }
+        case AssessmentSuperseded():
+            return "assessment.superseded", {
+                "cause": fact.cause,
+                "question": fact.question,
+                "prior": fact.prior,
+                "by": fact.by,
+                "outcome": str(fact.outcome),
+                "path": list(fact.path),
+            }
+        case DependencyChanged():
+            changed: dict[str, Any] = {
+                "cause": fact.cause,
+                "question": fact.question,
+                "prior": fact.prior,
+                "codes": list(fact.codes),
+                "path": list(fact.path),
+                "to_snapshot": fact.to_snapshot,
+            }
+            if fact.from_snapshot is not None:
+                changed["from_snapshot"] = fact.from_snapshot
+            return "dependency.changed", changed | _optional(fact, ("removed_units", "added_units"))
         case RunEnded():
             return "run.ended", {"run_id": fact.run_id, "status": fact.status} | _optional(
                 fact, ("pending",)

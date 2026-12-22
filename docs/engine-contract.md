@@ -5,7 +5,9 @@ The coverage engine is specified by its inputs and outputs, so a native engine c
 ## Interface
 
 ```text
-apply_batch(state, ordered_facts, policy) -> Applied(state, accepted, deduplicated, reopened)
+apply_batch(state, ordered_facts, policy, record=False)
+                                          -> Applied(state, accepted, deduplicated, reopened,
+                                                     derived)
 summarize(state)                          -> Summary (exact pairs, statuses, inventory, capture)
 rank(state)                               -> Ranked (actionable and blocked gaps, with reasons)
 explain(state, question)                  -> Explanation (status, evidence, history, reopen path)
@@ -19,6 +21,7 @@ The engine has no clock, no randomness, no I/O, no database connection and no ca
 
 - **Order.** Facts apply in sequence order; each must be the head plus one. A batch is atomic: any rejection leaves the input state unchanged (apply to a copy, discard on failure).
 - **Duplicates.** A fact whose event ID was accepted before is skipped if identical and rejected with `EVENT_ID_CONFLICT` if not. Retries never add credit: coverage is computed over sets.
+- **Derived facts.** Applying a fact can derive `assessment.superseded` (an answer superseded, replaced by an agreeing one, put in conflict, or set aside by adjudication) and `dependency.changed` (one per reopened answer). Their event IDs are `d-` and the first 40 hex digits of SHA-256 over the cause's event ID, the kind (`superseded` or `reopened`) and the subject (the prior assessment or the question), separated by U+001F. With `record`, the batch may not contain derived facts (`DERIVED_FACT`) and the engine appends the ones it derived after the batch, in derivation order, at the next positions. Without it, a derived fact is accepted only if it equals what was derived (`DERIVED_MISMATCH`). Derived facts are exempt from the snapshot check and do not count as activity.
 - **Ranking.** Descending risk weight, then descending count of required units without full delivery, then gap ID by UTF-8 bytes. Blocked gaps form a separate queue in the same order.
 - **Order-bearing state.** Delivery order decides which delivery is the latest for a unit; checkpoints must preserve it.
 - **Text.** Identifiers are opaque strings compared exactly. Offsets are UTF-8 byte offsets, half-open, on character boundaries. Canonical bytes follow the stream's integrity profile (RFC 8785 for `lacunary-jcs/1`).
@@ -41,4 +44,4 @@ Every `ErrorCode` belongs to one `ErrorCategory`: `input` (malformed), `stream` 
 
 ## Logical state and local indexes
 
-Logical state is what `snapshot` serializes. Derived indexes (eligible membership, spanned units by document) are rebuilt from the active manifest on restore and must not be serialized as authoritative. A native engine may keep any private index, and must rebuild it from portable events when its checkpoint is incompatible.
+Logical state is what `snapshot` serializes. Derived facts awaiting their record are not logical state: they are recorded in the same command as their cause, so none are outstanding at a checkpoint. Derived indexes (eligible membership, spanned units by document) are rebuilt from the active manifest on restore and must not be serialized as authoritative. A native engine may keep any private index, and must rebuild it from portable events when its checkpoint is incompatible.

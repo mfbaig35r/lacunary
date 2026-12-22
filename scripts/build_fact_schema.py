@@ -177,6 +177,31 @@ PAYLOADS = {
         }
     ),
     "run.ended": obj({"run_id": ID, "status": {"enum": ["complete", "error"]}}, {"pending": INT}),
+    "assessment.superseded": obj(
+        {
+            "cause": ID,
+            "question": ID,
+            "prior": ID,
+            "by": ID,
+            "outcome": {"enum": ["superseded", "replaced", "conflict", "adjudicated"]},
+            "path": arr(TEXT),
+        }
+    ),
+    "dependency.changed": obj(
+        {
+            "cause": ID,
+            "question": ID,
+            "prior": ID,
+            "codes": arr(ID),
+            "path": arr(TEXT),
+            "to_snapshot": {"$ref": "#/$defs/snapshot"},
+        },
+        {
+            "from_snapshot": {"$ref": "#/$defs/snapshot"},
+            "removed_units": arr(ID),
+            "added_units": arr(ID),
+        },
+    ),
     "capture.reconciled": obj(
         {"degraded": ID, "outcome": {"enum": ["recovered", "lost"]}, "proof": TEXT}
     ),

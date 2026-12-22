@@ -111,8 +111,8 @@ def test_filters_select_gaps_by_every_field(review: ly.Review) -> None:
         assert [g.id for g in run.gap_page(GapQuery(statuses=("blocked",))).blocked] == ["K3"]
         assert run.gap_page(GapQuery(actor="lead")).total == 0  # nothing has reopened yet
         run.record_assessment("K2", ["U2", "U3a"])
-        run.publish(S2, "S2")
-        position = review.ledger.state(SCOPE).head
+        published = run.publish(S2, "S2")
+        position = published.head - len(published.derived)  # the amendment's own position
         reopened = run.gap_page(GapQuery(reopened_since=position))
         assert [g.id for g in reopened.gaps] == ["K2"]
         assert run.gap_page(GapQuery(reopened_since=position + 1)).total == 0

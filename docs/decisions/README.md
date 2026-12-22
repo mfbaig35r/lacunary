@@ -28,3 +28,4 @@ Outcomes that change architecture, data handling, scoring or cost (DECIS-01). Pr
 | [0022. Configuration layers, host limits and the command line](0022-configuration-and-commands.md) | Provisional, awaiting owner review |
 | [0023. Report contents, abstentions and evaluation labels](0023-report-contents-and-evaluation-separation.md) | Provisional, awaiting owner review |
 | [0024. Measurement, and storing the projection position instead of the projection](0024-measurement-and-the-stored-projection.md) | Provisional, awaiting owner review |
+| [0025. Supersession and dependency changes as derived facts](0025-derived-supersession-and-dependency-facts.md) | Provisional, awaiting owner review |

@@ -12,7 +12,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from lacunary.adapters.interchange import decode_event, loads, project
-from lacunary.domain import ErrorCode, Fact, Rejected
+from lacunary.domain import DERIVED, ErrorCode, Fact, Rejected
 from lacunary.engine import ReviewState, apply_batch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,3 +92,13 @@ def save_counterexample(case: str, events: list[Event], expected: Any, found: An
     pending.mkdir(parents=True, exist_ok=True)
     (pending / f"{case}.json").write_text(text + "\n", encoding="utf-8")
     return text
+
+
+def carried(state: ReviewState) -> dict[str, Any]:
+    """The projection of a ledger that carried fixture events, positioned as the fixture states
+    it: the ledger adds derived facts (answers superseded or reopened) at positions of their own,
+    and the fixture does not. Their exact count is subtracted, so a missing or extra derived fact
+    still shows."""
+    derived = sum(isinstance(f, DERIVED) for f in state.seen.values())
+    found = project(state)
+    return {**found, "seq": found["seq"] - derived}

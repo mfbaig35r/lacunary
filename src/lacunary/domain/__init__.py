@@ -2,9 +2,11 @@
 
 from lacunary.domain.errors import CATEGORIES, ErrorCategory, ErrorCode, Rejected
 from lacunary.domain.facts import (
+    DERIVED,
     Absence,
     AdjudicationRecorded,
     AssessmentRecorded,
+    AssessmentSuperseded,
     CallEnded,
     CallStarted,
     CallStatus,
@@ -12,6 +14,7 @@ from lacunary.domain.facts import (
     CaptureReconciled,
     Citation,
     DeliveryRecorded,
+    DependencyChanged,
     Disposition,
     Fact,
     InventoryRefreshFailed,
@@ -24,6 +27,7 @@ from lacunary.domain.facts import (
     RunEnded,
     RunStarted,
     SelectionRecorded,
+    SupersessionOutcome,
 )
 from lacunary.domain.metrics import Coverage, Ratio
 from lacunary.domain.model import (
@@ -69,12 +73,14 @@ from lacunary.domain.review import (
 __all__ = [
     "APPLICABILITY_BLOCKER",
     "CATEGORIES",
+    "DERIVED",
     "UNBOUND",
     "Absence",
     "AdjudicationRecorded",
     "Applicability",
     "AssessmentRecord",
     "AssessmentRecorded",
+    "AssessmentSuperseded",
     "CallEnded",
     "CallStarted",
     "CallStatus",
@@ -86,6 +92,7 @@ __all__ = [
     "Coverage",
     "DeliveryRecorded",
     "Dependency",
+    "DependencyChanged",
     "DependencyKind",
     "DependencyRule",
     "Disposition",
@@ -128,6 +135,7 @@ __all__ = [
     "Span",
     "Status",
     "Summary",
+    "SupersessionOutcome",
     "Transition",
     "Unit",
 ]

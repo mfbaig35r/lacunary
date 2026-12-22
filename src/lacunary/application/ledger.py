@@ -51,15 +51,19 @@ class Receipt:
     head: int
     head_digest: str
     replayed: bool = False
+    derived: tuple[str, ...] = ()
+    """Derived facts the ledger recorded after the command's own: answers superseded and
+    answers reopened by what the command changed."""
 
     def to_json(self) -> dict[str, Any]:
-        return {
+        data = {
             "command_key": self.command_key,
             "accepted": list(self.accepted),
             "deduplicated": list(self.deduplicated),
             "head": self.head,
             "head_digest": self.head_digest,
         }
+        return data | ({"derived": list(self.derived)} if self.derived else {})
 
     @classmethod
     def from_json(cls, data: dict[str, Any], *, replayed: bool) -> Receipt:
@@ -70,6 +74,7 @@ class Receipt:
             head=data["head"],
             head_digest=data["head_digest"],
             replayed=replayed,
+            derived=tuple(data.get("derived", ())),
         )
 
 
@@ -140,8 +145,8 @@ class Ledger:
                     return Receipt.from_json(prior.receipt, replayed=True)
                 with phase("projection"):
                     state = self._catch_up(scope, writer)
-                    applied = apply_batch(state, _sequence(state, facts), self.policy)
-                    new = _accepted_facts(applied.state, applied.accepted)
+                    applied = apply_batch(state, _sequence(state, facts), self.policy, record=True)
+                    new = _accepted_facts(applied.state, applied.accepted + applied.derived)
                     projected = projected_position(applied.state)
                 head_digest = writer.append(new, command_key, at, provenance or Provenance())
                 receipt = Receipt(
@@ -150,6 +155,7 @@ class Ledger:
                     deduplicated=applied.deduplicated,
                     head=applied.state.head,
                     head_digest=head_digest,
+                    derived=applied.derived,
                 )
                 writer.save_command(command_key, digest, receipt.to_json(), at)
                 writer.save_projection(projected)
@@ -273,7 +279,10 @@ class Ledger:
             if (head.head, head.digest) != (position, prev):
                 problems.append(f"stream head {head.head} does not match the log at {position}")
             else:
-                problems += self._verify_projections(scope, head.projection)
+                try:
+                    problems += self._verify_projections(scope, head.projection)
+                except Rejected as refused:  # a well-chained record the engine will not accept
+                    problems.append(f"replay refused {refused.event_id}: {refused.detail}")
         return Verification("failed" if problems else "local", position, tuple(problems))
 
     def _verify_projections(self, scope: Scope, stored: Any) -> list[str]:

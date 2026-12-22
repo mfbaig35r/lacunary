@@ -47,7 +47,7 @@ def test_wal_checkpoint_keeps_the_ledger_intact(tmp_path: Path) -> None:
     store.close()
     reopened = Ledger(SqliteStore(db))
     assert reopened.verify(SCOPE).level == "local"
-    assert reopened.state(SCOPE).head == len(EVENTS)
+    assert reopened.state(SCOPE).head == len(EVENTS) + 1  # and the amendment's dependency.changed
 
 
 def test_gaps_say_how_urgent_and_how_much_work() -> None:

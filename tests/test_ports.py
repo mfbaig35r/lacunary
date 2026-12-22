@@ -23,7 +23,7 @@ from lacunary.stores import (
     MemoryStore,
     SqliteStore,
 )
-from tests.support import EVENTS, Event, decode
+from tests.support import EVENTS, EXPECTED, Event, carried, decode
 from tests.test_properties import streams
 
 SCOPE = Scope("demo", "synthetic", "portfolio")
@@ -122,10 +122,10 @@ def test_memory_store_runs_the_full_ledger_lifecycle() -> None:
     ledger = Ledger(store)
     for event in EVENTS:
         ledger.submit(SCOPE, event["event_id"], [replace(decode(event), seq=0)])
-    ledger.checkpoint(SCOPE)
+    head = ledger.checkpoint(SCOPE)
     reopened = Ledger(store)
-    assert reopened.restored_from == {} and project(reopened.state(SCOPE))["seq"] == 9
-    assert reopened.restored_from[SCOPE] == "checkpoint at 9"
+    assert reopened.restored_from == {} and carried(reopened.state(SCOPE)) == EXPECTED[-1]
+    assert reopened.restored_from[SCOPE] == f"checkpoint at {head}"
 
 
 Factory = Callable[[], EventStore]
