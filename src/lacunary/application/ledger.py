@@ -132,6 +132,9 @@ class Ledger:
         self._states[scope] = applied.state
         return receipt
 
+    def now(self) -> str:
+        return self._clock().isoformat()
+
     def reject(self, scope: Scope, command_key: str, rejected: Rejected) -> None:
         """Keep the reason for a rejected attempt, including one refused before submission."""
         at = self._clock().isoformat()

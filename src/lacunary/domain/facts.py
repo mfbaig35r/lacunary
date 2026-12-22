@@ -132,6 +132,18 @@ class AssessmentRecorded(Fact):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class PlanRecorded(Fact):
+    """One run of a manual planning loop: where it started, under which policy, the gaps it
+    visited in order and why it stopped (PLN-01). The host chose what to execute."""
+
+    started_seq: int
+    policy: str
+    gaps: tuple[str, ...]
+    steps: int
+    stop_reason: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CaptureDegraded(Fact):
     """Capture is known to be incomplete from here: something happened that was not recorded."""
 

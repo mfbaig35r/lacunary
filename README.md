@@ -6,7 +6,7 @@ It does not issue legal opinions, certify correctness or sign anything off.
 
 ## Status
 
-Gate A (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
+Gate A, every requirement implemented (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
 
 - [x] 01 Typed domain objects and the synthetic example
 - [x] 02 Pure Python transitions, exact counters, ranked gaps
@@ -17,7 +17,7 @@ Gate A (see `docs/spec/Lacunary_Technical_Requirements_v1.md`, section 33):
 - [x] Spans and versions: byte offsets, per-request span coverage, local export provider with chunk mapping
 - [x] Dependencies: typed evidence edges, reverse indexes, conservative family invalidation
 - [x] Fact catalog: selection, capture degradation and reconciliation, per-objective coverage, assessment and call fields
-- [ ] Production event schema, engine policy input and checkpoints, small gate A items
+- [x] fact/1 JSON Schema, engine policy and checkpoints, default weights, store ownership, report basis, planning loop record, saved counterexamples
 
 ## Use
 

@@ -1,0 +1,467 @@
+{
+  "case": "shared-citation",
+  "events": [
+    {
+      "event_id": "E1",
+      "event_type": "manifest.published",
+      "payload": {
+        "documents": [
+          {
+            "id": "D1",
+            "rev": "a",
+            "state": "parsed"
+          },
+          {
+            "id": "D2",
+            "rev": "a",
+            "state": "parsed"
+          },
+          {
+            "id": "D3",
+            "rev": "a",
+            "state": "unparsed"
+          }
+        ],
+        "questions": [
+          {
+            "blocked_by": [],
+            "id": "K1",
+            "objective": "assignment-v1",
+            "requires": [
+              "U1"
+            ],
+            "subject": "F1",
+            "weight": 2
+          },
+          {
+            "blocked_by": [],
+            "id": "K2",
+            "objective": "control-v1",
+            "requires": [
+              "U1",
+              "U2"
+            ],
+            "subject": "F1",
+            "weight": 6
+          },
+          {
+            "blocked_by": [
+              "D3"
+            ],
+            "id": "K3",
+            "objective": "liability-v1",
+            "requires": [],
+            "subject": "F2",
+            "weight": 2
+          }
+        ],
+        "units": [
+          {
+            "doc": "D1",
+            "ref": "U1",
+            "rev": "a",
+            "weight": 2
+          },
+          {
+            "doc": "D1",
+            "ref": "U2",
+            "rev": "a",
+            "weight": 3
+          },
+          {
+            "doc": "D2",
+            "ref": "U3a",
+            "rev": "a",
+            "weight": 5
+          }
+        ]
+      },
+      "schema_version": "projection/1",
+      "scope": {
+        "collection": "portfolio",
+        "matter": "synthetic",
+        "tenant": "demo"
+      },
+      "seq": 1,
+      "snapshot": "S1"
+    },
+    {
+      "event_id": "E2",
+      "event_type": "retrieval.recorded",
+      "payload": {
+        "refs": [
+          "U1",
+          "U2",
+          "U3a"
+        ]
+      },
+      "schema_version": "projection/1",
+      "scope": {
+        "collection": "portfolio",
+        "matter": "synthetic",
+        "tenant": "demo"
+      },
+      "seq": 2,
+      "snapshot": "S1"
+    },
+    {
+      "event_id": "E3",
+      "event_type": "delivery.recorded",
+      "payload": {
+        "ack": true,
+        "boundary": "model",
+        "full": [
+          "U1",
+          "U2"
+        ],
+        "partial": []
+      },
+      "schema_version": "projection/1",
+      "scope": {
+        "collection": "portfolio",
+        "matter": "synthetic",
+        "tenant": "demo"
+      },
+      "seq": 3,
+      "snapshot": "S1"
+    },
+    {
+      "event_id": "E4",
+      "event_type": "assessment.recorded",
+      "payload": {
+        "assessment_id": "A1",
+        "disposition": "present",
+        "evidence": [
+          {
+            "delivery": "E3",
+            "unit": "U1"
+          }
+        ],
+        "question": "K1"
+      },
+      "schema_version": "projection/1",
+      "scope": {
+        "collection": "portfolio",
+        "matter": "synthetic",
+        "tenant": "demo"
+      },
+      "seq": 4,
+      "snapshot": "S1"
+    },
+    {
+      "event_id": "E5",
+      "event_type": "assessment.recorded",
+      "payload": {
+        "assessment_id": "A2",
+        "disposition": "present",
+        "evidence": [
+          {
+            "delivery": "E3",
+            "unit": "U1"
+          },
+          {
+            "delivery": "E3",
+            "unit": "U2"
+          }
+        ],
+        "question": "K2"
+      },
+      "schema_version": "projection/1",
+      "scope": {
+        "collection": "portfolio",
+        "matter": "synthetic",
+        "tenant": "demo"
+      },
+      "seq": 5,
+      "snapshot": "S1"
+    }
+  ],
+  "expected": [
+    "ok",
+    [
+      {
+        "actionable": [
+          "K2",
+          "K1"
+        ],
+        "analyzed": {
+          "count": [
+            0,
+            3
+          ],
+          "weight": [
+            0,
+            10
+          ]
+        },
+        "blocked": {
+          "K3": [
+            "D3"
+          ]
+        },
+        "current": {},
+        "delivered": {
+          "count": [
+            0,
+            3
+          ],
+          "weight": [
+            0,
+            10
+          ]
+        },
+        "next": "K2",
+        "questions": {
+          "count": [
+            0,
+            3
+          ],
+          "weight": [
+            0,
+            10
+          ]
+        },
+        "retrieved": {
+          "count": [
+            0,
+            3
+          ],
+          "weight": [
+            0,
+            10
+          ]
+        },
+        "seq": 1,
+        "snapshot": "S1",
+        "stale": []
+      },
+      {
+        "actionable": [
+          "K2",
+          "K1"
+        ],
+        "analyzed": {
+          "count": [
+            0,
+            3
+          ],
+          "weight": [
+            0,
+            10
+          ]
+        },
+        "blocked": {
+          "K3": [
+            "D3"
+          ]
+        },
+        "current": {},
+        "delivered": {
+          "count": [
+            0,
+            3
+          ],
+          "weight": [
+            0,
+            10
+          ]
+        },
+        "next": "K2",
+        "questions": {
+          "count": [
+            0,
+            3
+          ],
+          "weight": [
+            0,
+            10
+          ]
+        },
+        "retrieved": {
+          "count": [
+            3,
+            3
+          ],
+          "weight": [
+            10,
+            10
+          ]
+        },
+        "seq": 2,
+        "snapshot": "S1",
+        "stale": []
+      },
+      {
+        "actionable": [
+          "K2",
+          "K1"
+        ],
+        "analyzed": {
+          "count": [
+            0,
+            3
+          ],
+          "weight": [
+            0,
+            10
+          ]
+        },
+        "blocked": {
+          "K3": [
+            "D3"
+          ]
+        },
+        "current": {},
+        "delivered": {
+          "count": [
+            2,
+            3
+          ],
+          "weight": [
+            5,
+            10
+          ]
+        },
+        "next": "K2",
+        "questions": {
+          "count": [
+            0,
+            3
+          ],
+          "weight": [
+            0,
+            10
+          ]
+        },
+        "retrieved": {
+          "count": [
+            3,
+            3
+          ],
+          "weight": [
+            10,
+            10
+          ]
+        },
+        "seq": 3,
+        "snapshot": "S1",
+        "stale": []
+      },
+      {
+        "actionable": [
+          "K2"
+        ],
+        "analyzed": {
+          "count": [
+            1,
+            3
+          ],
+          "weight": [
+            2,
+            10
+          ]
+        },
+        "blocked": {
+          "K3": [
+            "D3"
+          ]
+        },
+        "current": {
+          "K1": "A1"
+        },
+        "delivered": {
+          "count": [
+            2,
+            3
+          ],
+          "weight": [
+            5,
+            10
+          ]
+        },
+        "next": "K2",
+        "questions": {
+          "count": [
+            1,
+            3
+          ],
+          "weight": [
+            2,
+            10
+          ]
+        },
+        "retrieved": {
+          "count": [
+            3,
+            3
+          ],
+          "weight": [
+            10,
+            10
+          ]
+        },
+        "seq": 4,
+        "snapshot": "S1",
+        "stale": []
+      },
+      {
+        "actionable": [],
+        "analyzed": {
+          "count": [
+            2,
+            3
+          ],
+          "weight": [
+            5,
+            10
+          ]
+        },
+        "blocked": {
+          "K3": [
+            "D3"
+          ]
+        },
+        "current": {
+          "K1": "A1",
+          "K2": "A2"
+        },
+        "delivered": {
+          "count": [
+            2,
+            3
+          ],
+          "weight": [
+            5,
+            10
+          ]
+        },
+        "next": null,
+        "questions": {
+          "count": [
+            2,
+            3
+          ],
+          "weight": [
+            8,
+            10
+          ]
+        },
+        "retrieved": {
+          "count": [
+            3,
+            3
+          ],
+          "weight": [
+            10,
+            10
+          ]
+        },
+        "seq": 5,
+        "snapshot": "S1",
+        "stale": []
+      }
+    ]
+  ],
+  "input_version": "projection/1",
+  "note": "Two current answers both cite U1. Analyzed coverage must count U1 once (T30)."
+}

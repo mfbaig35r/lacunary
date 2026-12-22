@@ -5,12 +5,13 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from lacunary.adapters.interchange import project
 from lacunary.domain import Rejected
-from tests.support import VALIDATOR, Event, oracle, replay, run
+from tests.support import VALIDATOR, Event, oracle, replay, run, save_counterexample
 
 ORACLE = oracle()
 SCOPE = {"tenant": "t", "matter": "m", "collection": "c"}
@@ -167,7 +168,10 @@ SETTINGS = settings(max_examples=400, deadline=None, suppress_health_check=[Heal
 @given(streams())
 def test_engine_matches_reference_checker(events: list[Event]) -> None:
     assert all(VALIDATOR.is_valid(e) for e in events)
-    assert _outcome(replay, events) == _outcome(ORACLE.replay, events)
+    found, expected = _outcome(replay, events), _outcome(ORACLE.replay, events)
+    if found != expected:
+        saved = save_counterexample("engine-vs-reference", events, expected, found)
+        pytest.fail(f"engine disagrees with the reference checker; saved:\n{saved}")
 
 
 @SETTINGS

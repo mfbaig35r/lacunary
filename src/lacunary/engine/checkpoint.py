@@ -22,6 +22,7 @@ from lacunary.domain import (
     Dependency,
     DependencyKind,
     Fact,
+    PlanRecorded,
     Reopen,
     ReopenCode,
     Scope,
@@ -106,11 +107,13 @@ def _encode_state(s: ReviewState) -> dict[str, Any]:
         "started_calls": sorted(s.started_calls),
         "open_calls": [encode_fact(f) for f in s.open_calls.values()],
         "degraded": [encode_fact(f) for f in s.degraded.values()],
+        "last_plan": None if s.last_plan is None else encode_fact(s.last_plan),
     }
 
 
 def _decode_state(b: Mapping[str, Any]) -> ReviewState:
     seen = [decode_fact(f) for f in b["seen"]]
+    plan = b.get("last_plan")  # absent from checkpoints written before plans were recorded
     state = ReviewState(
         scope=None if b["scope"] is None else Scope(**b["scope"]),
         head=b["head"],
@@ -133,6 +136,7 @@ def _decode_state(b: Mapping[str, Any]) -> ReviewState:
         started_calls=set(b["started_calls"]),
         open_calls={f.call_id: f for f in _facts(b["open_calls"], CallStarted)},
         degraded={f.event_id: f for f in _facts(b["degraded"], CaptureDegraded)},
+        last_plan=_facts([plan], PlanRecorded)[0] if plan else None,
     )
     if b["manifest"] is not None:
         bind_membership(state, decode_manifest(b["manifest"]))

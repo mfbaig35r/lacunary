@@ -19,6 +19,7 @@ from lacunary.domain import (
     Fact,
     ManifestPublished,
     ParseState,
+    PlanRecorded,
     Question,
     Rejected,
     Reopen,
@@ -94,7 +95,9 @@ def _admit(state: ReviewState, fact: Fact) -> bool:
         _require(prior == fact, ErrorCode.EVENT_ID_CONFLICT, fact, "event ID reused")
         return False
     _require(fact.seq == state.head + 1, ErrorCode.SEQUENCE, fact, f"expected seq {state.head + 1}")
-    if isinstance(fact, CallStarted | CallEnded | CaptureDegraded | CaptureReconciled):
+    if isinstance(
+        fact, CallStarted | CallEnded | CaptureDegraded | CaptureReconciled | PlanRecorded
+    ):
         pass  # markers stay with the snapshot they began under, even after it retires
     elif isinstance(fact, ManifestPublished):
         _require(fact.snapshot != UNBOUND, ErrorCode.RESERVED_SNAPSHOT, fact, fact.snapshot)
@@ -141,6 +144,8 @@ def _apply(state: ReviewState, fact: Fact, policy: Policy) -> list[Reopen]:
             del state.open_calls[fact.call_id]
         case CaptureDegraded():
             state.degraded[fact.event_id] = fact
+        case PlanRecorded():
+            state.last_plan = fact
         case CaptureReconciled():
             _require(
                 fact.degraded in state.degraded,
@@ -536,6 +541,7 @@ _KINDS: dict[type[Fact], str] = {
     SelectionRecorded: "selections",
     CaptureDegraded: "capture_degraded",
     CaptureReconciled: "capture_reconciled",
+    PlanRecorded: "plans",
     DeliveryRecorded: "deliveries",
     AssessmentRecorded: "assessments",
     CallStarted: "calls_started",

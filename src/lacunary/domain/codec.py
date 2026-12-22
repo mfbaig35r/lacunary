@@ -23,6 +23,7 @@ from lacunary.domain.facts import (
     Disposition,
     Fact,
     ManifestPublished,
+    PlanRecorded,
     RetrievalRecorded,
     SelectionRecorded,
 )
@@ -117,6 +118,15 @@ def decode_fact(record: Mapping[str, Any]) -> Fact:
                 status=CallStatus(payload["status"]),
                 **_optional_in(payload, _CALL_ENDED_OPTIONAL),
             )
+        case "plan.recorded":
+            return PlanRecorded(
+                **header,
+                started_seq=payload["started_seq"],
+                policy=payload["policy"],
+                gaps=tuple(payload["gaps"]),
+                steps=payload["steps"],
+                stop_reason=payload["stop_reason"],
+            )
         case "capture.degraded":
             return CaptureDegraded(
                 **header, reason=payload["reason"], **_optional_in(payload, ("missing",))
@@ -167,6 +177,14 @@ def _payload(fact: Fact) -> tuple[str, dict[str, Any]]:
                 "call_id": fact.call_id,
                 "status": str(fact.status),
             } | _optional(fact, _CALL_ENDED_OPTIONAL)
+        case PlanRecorded():
+            return "plan.recorded", {
+                "started_seq": fact.started_seq,
+                "policy": fact.policy,
+                "gaps": list(fact.gaps),
+                "steps": fact.steps,
+                "stop_reason": fact.stop_reason,
+            }
         case CaptureDegraded():
             return "capture.degraded", {"reason": fact.reason} | _optional(fact, ("missing",))
         case CaptureReconciled():

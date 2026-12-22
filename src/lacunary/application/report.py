@@ -21,6 +21,8 @@ from lacunary.domain import (
 )
 from lacunary.domain.codec import encode_scope
 from lacunary.engine import (
+    DEFAULT_POLICY,
+    Policy,
     ReviewState,
     explain,
     next_action,
@@ -41,8 +43,16 @@ METHOD = (
 )
 
 
+METRICS_REVISION = "metrics/1"
+
+
 def build_report(
-    state: ReviewState, verification: Verification, *, gap_limit: int = 20
+    state: ReviewState,
+    verification: Verification,
+    *,
+    gap_limit: int = 20,
+    policy: Policy = DEFAULT_POLICY,
+    generated_at: str | None = None,
 ) -> dict[str, Any]:
     summary = summarize(state)
     ranked = rank(state)
@@ -86,6 +96,25 @@ def build_report(
         "snapshot": summary.snapshot,
         "seq": summary.seq,
         "method": METHOD,
+        "basis": {
+            "policy": policy.revision,
+            "metrics": METRICS_REVISION,
+            "boundary": policy.boundary,
+            "actors": "all actors",
+            "generated_at": generated_at,
+            "blocked": counts[str(Status.BLOCKED)],
+            "stale": counts[str(Status.STALE)],
+        },
+        "last_plan": None
+        if state.last_plan is None
+        else {
+            "started_seq": state.last_plan.started_seq,
+            "recorded_seq": state.last_plan.seq,
+            "policy": state.last_plan.policy,
+            "gaps": list(state.last_plan.gaps),
+            "steps": state.last_plan.steps,
+            "stop_reason": state.last_plan.stop_reason,
+        },
         "coverage": {
             name: _coverage(getattr(summary, name), withheld)
             for name in ("retrieved", "selected", "delivered", "analyzed", "questions")
@@ -160,6 +189,13 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         f"Snapshot {report['snapshot'] or 'none'} at sequence {report['seq']}. "
         f"Integrity: {report['integrity']['level']} through {report['integrity']['position']}.",
+        f"Policy {report['basis']['policy']}, {report['basis']['metrics']}, delivery at the "
+        f"{report['basis']['boundary']} boundary, {report['basis']['actors']}"
+        + (
+            f", generated {report['basis']['generated_at']}."
+            if report["basis"]["generated_at"]
+            else "."
+        ),
         "",
         *_inventory_line(report["inventory"]),
         "## Coverage",
@@ -216,6 +252,13 @@ def render_markdown(report: dict[str, Any]) -> str:
                 f"{_cell(o['coverage']['questions']['count'])} | "
                 f"{'complete' if o['mapping_complete'] else 'incomplete'} |"
             )
+    plan = report["last_plan"]
+    if plan:
+        lines += [
+            "",
+            f"Last planning loop: {plan['steps']} steps from sequence {plan['started_seq']} "
+            f"({', '.join(plan['gaps']) or 'no gaps'}), stopped: {plan['stop_reason']}.",
+        ]
     if report["capture"]["open_degradations"]:
         lines += ["", "## Capture problems awaiting reconciliation", ""]
         lines += [

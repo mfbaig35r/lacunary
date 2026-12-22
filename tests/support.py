@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from types import ModuleType
@@ -69,3 +70,25 @@ def oracle() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+REGRESSIONS = ROOT / "tests" / "regressions"
+INPUT_VERSION = "projection/1"
+
+
+def save_counterexample(case: str, events: list[Event], expected: Any, found: Any) -> str:
+    """Keep a failing input so it can become a permanent regression (TST-01). Hypothesis replays
+    its minimized example last, so the file left behind is the minimal one. Returns the JSON,
+    which also lands in the failure message for runs in throwaway worktrees."""
+    record = {
+        "case": case,
+        "input_version": INPUT_VERSION,
+        "events": events,
+        "expected": expected,
+        "found": found,
+    }
+    text = json.dumps(record, indent=2, sort_keys=True, default=str)
+    pending = REGRESSIONS / "pending"
+    pending.mkdir(parents=True, exist_ok=True)
+    (pending / f"{case}.json").write_text(text + "\n", encoding="utf-8")
+    return text

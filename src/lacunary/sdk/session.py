@@ -27,6 +27,7 @@ from lacunary.domain import (
     Manifest,
     ManifestPublished,
     NextAction,
+    PlanRecorded,
     Provenance,
     Ranked,
     Rejected,
@@ -44,6 +45,7 @@ from lacunary.engine import (
     rank,
     summarize,
 )
+from lacunary.sdk.planning import ManualLoop
 from lacunary.sdk.types import Assessment
 
 if TYPE_CHECKING:
@@ -112,6 +114,10 @@ class Session:
 
     def open_degradations(self) -> tuple[CaptureDegraded, ...]:
         return tuple(self._state().degraded.values())
+
+    def plan(self, max_steps: int = 30) -> ManualLoop:
+        """A manual planning loop over `next_action`; see `lacunary.sdk.planning`."""
+        return ManualLoop(self, max_steps)
 
     def unresolved(self) -> tuple[CallStarted, ...]:
         """Calls whose intent was recorded but whose outcome never was."""
@@ -270,6 +276,20 @@ class Session:
             truncated=truncated,
         )
 
+    def plan_recorded(
+        self, started_seq: int, gaps: Sequence[str], stop_reason: str
+    ) -> PlanRecorded:
+        return PlanRecorded(
+            event_id=self._id("event"),
+            scope=self.scope,
+            snapshot=self._bound(),
+            started_seq=started_seq,
+            policy=self._review.ledger.policy.revision,
+            gaps=tuple(gaps),
+            steps=len(gaps),
+            stop_reason=stop_reason,
+        )
+
     def capture_degraded(self, reason: str, missing: Sequence[str] = ()) -> CaptureDegraded:
         return CaptureDegraded(
             event_id=self._id("event"),
@@ -307,7 +327,12 @@ class Session:
 
     def report(self) -> dict[str, Any]:
         ledger = self._review.ledger
-        return build_report(self._state(), ledger.verify(self.scope))
+        return build_report(
+            self._state(),
+            ledger.verify(self.scope),
+            policy=ledger.policy,
+            generated_at=ledger.now(),
+        )
 
     def report_markdown(self) -> str:
         return render_markdown(self.report())
@@ -367,6 +392,10 @@ class AsyncSession:
 
     async def reconcile_capture(self, degraded: str, outcome: str, proof: str) -> Receipt:
         return self.sync.reconcile_capture(degraded, outcome, proof)
+
+    def plan(self, max_steps: int = 30) -> ManualLoop:
+        """The same loop; each step reads the local ledger synchronously."""
+        return self.sync.plan(max_steps)
 
     async def unresolved(self) -> tuple[CallStarted, ...]:
         return self.sync.unresolved()

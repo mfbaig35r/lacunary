@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import lacunary as ly
-from lacunary.domain import Operation, Question
+from lacunary.domain import Question
 from lacunary.engine import ReviewState
 from lacunary.evaluation import CLEAR, AnswerKey, Finding, Scorecard, score
 
@@ -218,26 +218,15 @@ class CoverageGuided:
         return {"planner": "next_action", "max_steps": self.max_steps, "revisits": True}
 
     def review(self, run: ly.Session, tools: Tools, matter: Matter, first: bool) -> None:
-        previous: str | None = None
-        for _ in range(self.max_steps):
-            action = run.next_action()
-            gap = action.gap
-            if gap is None:
-                self.stop_reasons.append(action.stop_reason or "")
-                return
-            if gap.id == previous:
-                self.stop_reasons.append(f"NO_PROGRESS on {gap.id}")
-                return
-            previous = gap.id
-            assert gap.operation in (Operation.DELIVER_UNITS, Operation.ASSESS)
+        loop = run.plan(self.max_steps)
+        for gap in loop:
             requires = run.explain(gap.question).requires
             sent = tools.ask(tools.host.fetch(requires), None)
             code = judge(gap.objective, sent.seen)
             if code is None:
-                self.stop_reasons.append(f"NOTHING_TO_JUDGE on {gap.id}")
-                return
+                break
             tools.conclude(Finding(gap.question, code, requires))
-        self.stop_reasons.append("MAX_STEPS")
+        self.stop_reasons.append(loop.stop_reason or "")
 
 
 # Running and scoring.

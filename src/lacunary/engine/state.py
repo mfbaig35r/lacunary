@@ -11,6 +11,7 @@ from lacunary.domain import (
     Document,
     Fact,
     Manifest,
+    PlanRecorded,
     Question,
     Reopen,
     Scope,
@@ -65,6 +66,7 @@ class ReviewState:
     started_calls: set[str] = field(default_factory=set)
     open_calls: dict[str, CallStarted] = field(default_factory=dict)
     degraded: dict[str, CaptureDegraded] = field(default_factory=dict)  # open, by event ID
+    last_plan: PlanRecorded | None = None
 
     def copy(self) -> ReviewState:
         return ReviewState(
@@ -94,4 +96,5 @@ class ReviewState:
             started_calls=set(self.started_calls),
             open_calls=dict(self.open_calls),
             degraded=dict(self.degraded),
+            last_plan=self.last_plan,
         )

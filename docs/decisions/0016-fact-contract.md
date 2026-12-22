@@ -1,7 +1,7 @@
 # 0016. The fact/1 contract ships with the package; validation is optional
 
 - Status: Accepted
-- Effective: 0.0.1 (this change)
+- Effective: 0.0.1 (b5e9e94)
 - Requirements: EVT-02, CFG-03, GOV-01
 
 ## Decision

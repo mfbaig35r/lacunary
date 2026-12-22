@@ -105,8 +105,13 @@ async def main() -> int:
         after_amendment = await run.report_markdown()
         action = await run.next_action()
 
-        await ask([Passage("U3b", index.passages["U3b"])])  # delivered directly, not retrieved
-        await answer("K2", ["U2", "U3b"])
+        # A manual planning loop: Lacunary recommends each step, this host decides and runs it.
+        # Missing units are fetched by exact version and delivered directly, not retrieved.
+        for gap in run.plan(max_steps=10):
+            if gap.missing_units:
+                await ask([Passage(ref, index.passages[ref]) for ref in gap.missing_units])
+            else:
+                await answer(gap.question, list(gap.reusable_units))
         final = await run.report_markdown()
         state = review.ledger.state(SCOPE)
 
