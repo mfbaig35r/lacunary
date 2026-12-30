@@ -1,6 +1,6 @@
 # Status
 
-Read this first. Updated 2026-12-22, at the end of gate B.
+Read this first. Updated 2026-12-30; the code is as it stood at the end of gate B (2026-12-22).
 
 ## Where things stand
 
@@ -8,12 +8,11 @@ Gate A (the executable local slice) and gate B (the embeddable SDK) are implemen
 
 The first measured baseline is in `docs/performance.md`. It found that every commit rebuilt the whole ranked projection; that is fixed, and the remaining bottlenecks are listed there.
 
-Nothing has been pushed anywhere. There is no remote.
+The repository is public at https://github.com/mfbaig35r/lacunary since 2026-12-30. The package is not on PyPI yet.
 
 ## Needs the owner
 
 - **Publishing.** Apache-2.0 is chosen (2026-12-22). Version 0.0.1 is built and checked for PyPI; the first upload needs your PyPI token, and there is no CI to publish from.
-- **A security contact.** `SECURITY.md` points to the repository owner until a dedicated address exists.
 - **Decision 0001** (an answer must cite exactly its required units) stays provisional until a real host shows how often models cite extra units. Every other decision is accepted; 0026 replaced reopen-everything at the impact bound with the specification's hold for review.
 - **The spec's own advice**, which I agree with: stop after gate B and instrument one real host before committing to the shared service (gate C).
 
